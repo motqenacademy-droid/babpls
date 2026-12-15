@@ -24,6 +24,26 @@ const URL = process.env.BABPLS_URL || 'http://127.0.0.1:8765/index.html';
     for (const s of secs) await p.click(`.secnav button[data-sec="${s}"]`);
     console.log('ok', k, secs.length, 'sections');
   }
+  // diagram: results bar (what the paths, constructs and indicators show) and SmartPLS-style moderation from the context menu
+  await p.click('#calcbtn'); await p.click('#calcmenu [data-run=bootstrap]'); await p.fill('#runfields [name=samples]', '100');
+  await p.click('#rundlg button[type=submit]'); await p.waitForSelector('.restabs [data-kind=bootstrap].on', { timeout: 120000 });
+  await p.click('[data-view=model]');
+  if (await p.$eval('#resbar', e => e.hidden)) throw new Error('results bar hidden after bootstrapping');
+  const plab = () => p.$$eval('#canvas .plab text', ts => ts.map(x => x.textContent));
+  if (!(await plab()).every(x => /\(\d\.\d+\)$/.test(x))) throw new Error('path labels lack p values: ' + (await plab()).join(' '));
+  for (const v of await p.$$eval('#ov_inner option', os => os.map(o => o.value))) { await p.selectOption('#ov_inner', v); }
+  for (const v of await p.$$eval('#ov_outer option', os => os.map(o => o.value))) { await p.selectOption('#ov_outer', v); }
+  for (const v of await p.$$eval('#ov_lv option', os => os.map(o => o.value))) { await p.selectOption('#ov_lv', v); }
+  await p.selectOption('#ov_inner', 't'); if (!(await plab()).every(x => /^t \d/.test(x))) throw new Error('t values not shown');
+  await p.check('#ov_hl'); await p.uncheck('#ov_hl'); await p.selectOption('#ov_inner', 'coef_p'); await p.selectOption('#ov_lv', 'r2');
+  const box = await p.locator('#canvas g.lv', { hasText: 'Loyalty' }).first().boundingBox();
+  await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+  await p.click('#ctxmenu [data-ctx=addmodto]');
+  await p.selectOption('#md_x', { label: 'Satisfaction' }); await p.selectOption('#md_w', { label: 'Value' });
+  const nInter = () => p.locator('#canvas g.inter').count(), before = await nInter();
+  await p.click('#mdok'); if (await nInter() !== before + 1) throw new Error('moderating effect not added');
+  await p.click('[data-act=undo]'); if (await nInter() !== before) throw new Error('undo did not remove the moderating effect');
+  console.log('ok diagram results bar and moderation dialog');
   // example gallery: every guide's "Run this analysis" button opens the dialog with the described settings
   const small = { samples: '100', permutations: '50', bootSamples: '50', reps: '2', starts: '3', cbBoot: '0' };
   const guides = await p.evaluate(() => window.YP_EXAMPLES.map(e => [e.id, e.analyses.length]));

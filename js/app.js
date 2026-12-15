@@ -27,7 +27,7 @@
   const S = {
     name: 'Untitled', data: null, dataVer: 0, dataName: '', ds: null, desc: null,
     settings: Object.assign({}, E.DEFAULTS), results: {}, view: 'data', current: null, section: null,
-    selCols: [], lang: 'ar', theme: 'auto', showResults: true, dataSel: null,
+    selCols: [], lang: 'ar', theme: 'auto', showResults: true, ov: { lv: 'r2', inner: 'coef_p', outer: 'load', hl: false }, dataSel: null,
     ap: { palette: 'theme', decimals: 2, uiFont: 'system', uiScale: 100 }, ts: tsPreset('apa'), help: 'start',
     models: [], cur: 0, history: [], fromMatrix: null, cmp: null
   };
@@ -57,8 +57,8 @@
   }
   function prefs(save) {
     try {
-      if (save) localStorage.setItem(PREF, JSON.stringify({ lang: S.lang, theme: S.theme, uiFont: S.ap.uiFont, uiScale: S.ap.uiScale, ts: S.ts }));
-      else { const p = JSON.parse(localStorage.getItem(PREF) || '{}'); if (p.lang) S.lang = p.lang; if (p.theme) S.theme = p.theme; if (p.uiFont) S.ap.uiFont = p.uiFont; if (p.uiScale) S.ap.uiScale = +p.uiScale; if (p.ts) S.ts = tsMerge(p.ts); }
+      if (save) localStorage.setItem(PREF, JSON.stringify({ lang: S.lang, theme: S.theme, uiFont: S.ap.uiFont, uiScale: S.ap.uiScale, ts: S.ts, ov: S.ov }));
+      else { const p = JSON.parse(localStorage.getItem(PREF) || '{}'); if (p.lang) S.lang = p.lang; if (p.theme) S.theme = p.theme; if (p.uiFont) S.ap.uiFont = p.uiFont; if (p.uiScale) S.ap.uiScale = +p.uiScale; if (p.ts) S.ts = tsMerge(p.ts); if (p.ov && typeof p.ov === 'object') Object.keys(S.ov).forEach(k => { if (p.ov[k] !== undefined && (k === 'hl' || OV_OPTS[k].includes(p.ov[k]))) S.ov[k] = k === 'hl' ? !!p.ov[k] : p.ov[k]; }); }
     } catch (e) { /* storage unavailable */ }
   }
   function applyTheme() { if (S.theme === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = S.theme; }
@@ -580,29 +580,171 @@
   }
 
   // ----------------------------------------------------- canvas overlay
+  // What the diagram shows after a calculation, as in SmartPLS 4's "Calculation results" panel: one choice for the
+  // constructs, one for the inner model (paths) and one for the outer model (indicators), plus "highlight paths"
+  // (width by |β|, non-significant paths dashed). p and t values come from a bootstrap run of the same model.
+  const OVK = ['pls', 'plsc', 'bootstrap', 'cbsem'];
+  const OV_OPTS = {
+    lv: ['r2', 'r2adj', 'ave', 'rhoc', 'alpha', 'none'],
+    inner: ['coef_p', 'coef_t', 'coef', 'p', 't', 'f2', 'none'],
+    outer: ['load_p', 'load_t', 'load', 'p', 't', 'none']
+  };
+  const ovNeedsBoot = () => /p|t/.test(S.ov.inner.replace('coef', '')) || /p|t/.test(S.ov.outer.replace('load', ''));
+  function bootFor(kind, model) { // a bootstrap result for exactly this model, to add p/t values to PLS output
+    if (kind === 'bootstrap') return S.results.bootstrap;
+    const b = S.results.bootstrap; return b && sig(b.meta.model) === sig(model) && b.meta.dataVer === S.dataVer ? b : null;
+  }
   function applyOverlay(kind) {
     const r = S.results[kind]; if (!r) return;
-    const base = r.kind === 'bootstrap' ? r.base : r, m = editor.model;
-    if (sig(r.meta.model) !== sig(m)) { editor.overlay = null; editor._lastOverlay = null; editor.render(); return; }
+    const m = editor.model;
+    if (sig(r.meta.model) !== sig(m)) { editor.overlay = null; editor._lastOverlay = null; editor.render(); renderResBar(); return; }
     const ids = m.constructs.map(c => c.id).concat(m.interactions.map(i => i.id));
-    if (r.kind === 'cbsem') { // standardised CB-SEM estimates (p-values in brackets)
-      const id = nm => ids[r.constructs.indexOf(nm)], ov = { paths: {}, r2: {}, outer: {} };
-      r.paths.forEach(p => { ov.paths[id(p.from) + '>' + id(p.to)] = f(p.std) + ' (' + fp(p.p) + ')'; });
-      r.r2.forEach(x => { ov.r2[id(x.construct)] = 'R² ' + f(x.r2); });
-      m.constructs.forEach(c => { ov.outer[c.id] = c.indicators.map(ind => { const l = r.loadings.find(x => x.construct === c.name && x.indicator === ind); return l ? f(l.std) : ''; }); });
-      editor.overlay = S.showResults ? ov : null; editor._lastOverlay = ov; editor.render(); return;
-    }
-    const ov = { paths: {}, r2: {}, outer: {} };
-    const pv = {}; if (r.kind === 'bootstrap') r.rows.forEach(x => { pv[x.key] = x.p; });
-    base.constructs.forEach((name, j) => {
-      base.pred[j].forEach(i => {
-        const key = 'path|' + base.constructs[i] + ' -> ' + name;
-        ov.paths[ids[i] + '>' + ids[j]] = f(base.paths[j][i]) + (key in pv ? ' (' + fp(pv[key]) + ')' : '');
+    const O = S.ov, ov = { paths: {}, r2: {}, outer: {}, look: {}, highlight: !!O.hl, kind, hasBoot: false };
+    const pathTxt = (b, p, t, f2) => {
+      const has = v => v !== undefined && isFinite(v);
+      switch (O.inner) {
+        case 'none': return undefined;
+        case 'coef': return f(b);
+        case 'p': return has(p) ? 'p ' + fp(p) : f(b);
+        case 't': return has(t) ? 't ' + f(Math.abs(t), 2) : f(b);
+        case 'coef_t': return f(b) + (has(t) ? ' (' + f(Math.abs(t), 2) + ')' : '');
+        case 'f2': return has(f2) ? 'f² ' + f(f2) : f(b);
+        default: return f(b) + (has(p) ? ' (' + fp(p) + ')' : '');
+      }
+    };
+    const outTxt = (l, p, t) => {
+      const has = v => v !== undefined && isFinite(v);
+      switch (O.outer) {
+        case 'none': return '';
+        case 'load': return f(l);
+        case 'p': return has(p) ? fp(p) : f(l);
+        case 't': return has(t) ? f(Math.abs(t), 2) : f(l);
+        case 'load_t': return f(l) + (has(t) ? ' (' + f(Math.abs(t), 2) + ')' : '');
+        default: return f(l) + (has(p) ? ' (' + fp(p) + ')' : '');
+      }
+    };
+    const lvTxt = (o) => {
+      const v = { r2: o.r2, r2adj: o.r2adj, ave: o.ave, rhoc: o.rhoc, alpha: o.alpha }[O.lv];
+      const lab = { r2: 'R²', r2adj: 'R² adj', ave: 'AVE', rhoc: 'ρc', alpha: 'α' }[O.lv];
+      return O.lv === 'none' || v === undefined || !isFinite(v) ? '' : lab + ' ' + f(v);
+    };
+    if (r.kind === 'cbsem') { // standardised CB-SEM estimates; p and z from the ML standard errors
+      const id = nm => ids[r.constructs.indexOf(nm)];
+      ov.hasBoot = true;
+      r.paths.forEach(p => { const k = id(p.from) + '>' + id(p.to); ov.paths[k] = pathTxt(p.std, p.p, p.z); ov.look[k] = { b: p.std, sig: p.p < 0.05 }; });
+      r.constructs.forEach((nm, j) => {
+        const rr = r.r2.find(x => x.construct === nm), rel = r.reliability[j] || {};
+        const txt = lvTxt({ r2: rr ? rr.r2 : undefined, ave: rel.ave, rhoc: rel.cr }); if (txt) ov.r2[id(nm)] = txt;
       });
-      if (base.pred[j].length) ov.r2[ids[j]] = 'R² ' + f(base.r2[j]);
-      if (j < m.constructs.length) ov.outer[ids[j]] = base.indicators[j].map((_, q) => f(base.modes[j] === 'B' ? base.weights[j][q] : base.loadings[j][q]));
-    });
-    editor.overlay = S.showResults ? ov : null; editor._lastOverlay = ov; editor.render();
+      m.constructs.forEach(c => { ov.outer[c.id] = c.indicators.map(ind => { const l = r.loadings.find(x => x.construct === c.name && x.indicator === ind); return l ? outTxt(l.std, l.p, l.z) : ''; }); });
+    } else {
+      const base = r.kind === 'bootstrap' ? r.base : r, boot = bootFor(kind, m), st = {};
+      if (boot) { ov.hasBoot = true; boot.rows.forEach(x => { st[x.key] = x; }); }
+      const P = k => st[k] ? st[k].p : undefined, T = k => st[k] ? st[k].t : undefined;
+      base.constructs.forEach((name, j) => {
+        base.pred[j].forEach(i => {
+          const key = 'path|' + base.constructs[i] + ' -> ' + name, b = base.paths[j][i], k = ids[i] + '>' + ids[j];
+          const txt = pathTxt(b, P(key), T(key), base.f2 && base.f2[i] ? base.f2[i][j] : undefined);
+          if (txt !== undefined) ov.paths[k] = txt;
+          ov.look[k] = { b, sig: P(key) === undefined ? undefined : P(key) < 0.05 };
+        });
+        if (j < m.constructs.length) {
+          const rel = (base.reliability || [])[j] || {}, endo = base.pred[j].length > 0, multi = base.indicators[j].length > 1 && base.modes[j] === 'A';
+          const txt = lvTxt({ r2: endo ? base.r2[j] : undefined, r2adj: endo ? base.r2adj[j] : undefined, ave: multi ? rel.ave : undefined, rhoc: multi ? rel.rhoC : undefined, alpha: multi ? rel.alpha : undefined });
+          if (txt) ov.r2[ids[j]] = txt;
+          ov.outer[ids[j]] = base.indicators[j].map((ind, q) => {
+            const B = base.modes[j] === 'B', key = (B ? 'weight|' : 'loading|') + ind + ' <- ' + name;
+            return outTxt(B ? base.weights[j][q] : base.loadings[j][q], P(key), T(key));
+          });
+        }
+      });
+    }
+    editor.overlay = S.showResults ? ov : null; editor._lastOverlay = ov; editor.render(); renderResBar();
+  }
+  function renderResBar() {
+    const bar = $('#resbar'); if (!bar) return;
+    const ov = editor._lastOverlay; bar.hidden = !ov || !S.showResults;
+    if (bar.hidden) return;
+    const fill = (sel, key, list) => { sel.innerHTML = list.filter(v => !(ov.kind === 'cbsem' && ['r2adj', 'alpha', 'f2'].includes(v))).map(v => `<option value="${v}"${S.ov[key] === v ? ' selected' : ''}>${esc(t('ov_' + key + '_' + v))}</option>`).join(''); };
+    fill($('#ov_lv'), 'lv', OV_OPTS.lv); fill($('#ov_inner'), 'inner', OV_OPTS.inner); fill($('#ov_outer'), 'outer', OV_OPTS.outer);
+    $('#ov_hl').checked = !!S.ov.hl;
+    $('#ov_hint').innerHTML = !ov.hasBoot && (ovNeedsBoot() || S.ov.hl) ? `${esc(t('ov_boot_hint'))}<button type="button" data-act="runboot">${esc(t('an_bootstrap'))}</button>` : '';
+  }
+
+  // ------------------------------------------------- moderation dialog and right-click menu (SmartPLS-style)
+  function openModDialog(pre) {
+    const cs = editor.model.constructs; if (cs.length < 3) { toast(t('mod_need3'), 'bad'); return; }
+    pre = pre || {};
+    const opts = v => cs.map(c => `<option value="${c.id}"${c.id === v ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+    const paths = editor.model.paths;
+    let y = pre.y || (paths[0] && paths[0].to) || cs[cs.length - 1].id;
+    let x = pre.x || (paths.find(p => p.to === y) || {}).from || cs.find(c => c.id !== y).id;
+    let w = pre.w || (cs.find(c => c.id !== y && c.id !== x) || {}).id;
+    $('#md_y').innerHTML = opts(y); $('#md_x').innerHTML = opts(x); $('#md_w').innerHTML = opts(w);
+    const preview = () => {
+      const n = id => (editor.byId(id) || {}).name || '';
+      $('#md_preview').textContent = t('mod_preview', { w: n($('#md_w').value), x: n($('#md_x').value), y: n($('#md_y').value) });
+    };
+    ['#md_y', '#md_x', '#md_w'].forEach(q => { $(q).onchange = preview; });
+    preview(); $('#moddlg').showModal();
+  }
+  function closeCtx() { const m = $('#ctxmenu'); if (m) m.hidden = true; }
+  function openCtx(s, cx, cy, pt) {
+    const menu = $('#ctxmenu'), M = editor.model, items = [];
+    const it = (act, label, cls) => items.push(`<button type="button" role="menuitem" data-ctx="${act}"${cls ? ` class="${cls}"` : ''}>${esc(label)}</button>`);
+    const hr = () => items.push('<hr>');
+    if (!s) {
+      it('addlv', t('ctx_addlv')); it('addmodsel', t('add_moderator') + '…'); hr(); it('layout', t('layout')); it('fit', t('fit'));
+    } else if (s.type === 'construct') {
+      const c = editor.byId(s.id); if (!c) return;
+      items.push(`<div class="ctxhead">${esc(c.name)}</div>`);
+      it('rename', t('ctx_rename'));
+      it('mode', c.mode === 'B' ? t('ctx_to_a') : t('ctx_to_b'));
+      ['left', 'right', 'top', 'bottom'].forEach(side => { if (c.side !== side) it('side:' + side, t('ctx_side', { s: t('side_' + side) })); });
+      if (S.selCols.length) it('assign', t('assign_selected', { n: S.selCols.length }));
+      hr(); it('addmodto', t('add_moderator') + '…');
+      if (M.paths.some(p => p.to === c.id)) it('addquadto', t('add_quadratic') + '…');
+      hr(); it('delete', t('delete'), 'danger');
+    } else if (s.type === 'path') {
+      const p = M.paths.find(q => q.id === s.id); if (!p) return;
+      items.push(`<div class="ctxhead">${esc(editor.byId(p.from).name)} → ${esc(editor.byId(p.to).name)}</div>`);
+      it('addmodpath', t('add_moderator') + '…'); it('addquad', t('add_quadratic')); hr(); it('delete', t('delete'), 'danger');
+    } else if (s.type === 'inter') {
+      it('delete', t('delete'), 'danger');
+    } else if (s.type === 'indicator') {
+      it('delete', t('remove_from_construct'), 'danger');
+    }
+    menu.innerHTML = items.join(''); menu.hidden = false;
+    menu._ctx = { s, pt };
+    const W = window.innerWidth, H = window.innerHeight, r = menu.getBoundingClientRect();
+    menu.style.left = Math.max(4, Math.min(cx, W - r.width - 4)) + 'px';
+    menu.style.top = Math.max(4, Math.min(cy, H - r.height - 4)) + 'px';
+    const first = menu.querySelector('button'); if (first) first.focus();
+  }
+  function ctxAction(act) {
+    const menu = $('#ctxmenu'), { s, pt } = menu._ctx || {}; closeCtx();
+    const M = editor.model;
+    if (act === 'addlv') { const c = editor.addConstruct(Math.round(pt.x), Math.round(pt.y)); setTimeout(() => { const i = $('#p_name'); if (i) { i.focus(); i.select(); } }, 30); return c; }
+    if (act === 'layout') return editor.autoLayout();
+    if (act === 'fit') return editor.fit();
+    if (act === 'addmodsel') return openModDialog();
+    if (act === 'delete') return editor.removeSelected();
+    if (act === 'rename') { setTimeout(() => { const i = $('#p_name'); if (i) { i.focus(); i.select(); } }, 30); return; }
+    if (act === 'assign') { editor.assign(s.id, S.selCols); S.selCols = []; renderIndicators(); renderProps(); return; }
+    if (act === 'mode') { const c = editor.byId(s.id); editor.snapshot(); c.mode = c.mode === 'B' ? 'A' : 'B'; editor.changed(); return; }
+    if (act.startsWith('side:')) { const c = editor.byId(s.id); editor.snapshot(); c.side = act.slice(5); editor.changed(); return; }
+    if (act === 'addmodto') return openModDialog({ y: s.id });
+    if (act === 'addmodpath') { const p = M.paths.find(q => q.id === s.id); return openModDialog({ x: p.from, y: p.to }); }
+    if (act === 'addquad' || act === 'addquadto') {
+      const p = act === 'addquad' ? M.paths.find(q => q.id === s.id) : M.paths.find(q => q.to === s.id); if (!p) return;
+      editor.select({ type: 'path', id: p.id }); return addQuadratic(p);
+    }
+  }
+  function addQuadratic(pth) {
+    if (editor.model.interactions.some(i => i.x === pth.from && i.m === pth.from && i.y === pth.to)) return;
+    const a = editor.byId(pth.from), b = editor.byId(pth.to); editor.snapshot();
+    editor.model.interactions.push({ id: window.YPEditor.newId('i'), name: a.name + '²', x: pth.from, m: pth.from, y: pth.to, px: (a.x + b.x) / 2, py: Math.max(a.y, b.y) + 90 });
+    editor.changed();
   }
 
   // ---------------------------------------------------------- results
@@ -1648,6 +1790,7 @@
     render: () => { },
     tool: tl => $$('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === tl)),
     warn: k => toast(t(k), 'bad'),
+    context: (s, x, y, pt) => openCtx(s, x, y, pt),
     rename: id => { const c = editor.byId(id); setTimeout(() => { const i = $('#p_name'); if (i) { i.focus(); i.select(); } }, 30); return c; },
     created: () => setTimeout(() => { const i = $('#p_name'); if (i) { i.focus(); i.select(); } }, 30)
   });
@@ -1726,6 +1869,19 @@
   // ------------------------------------------------------------ wiring
   function readFile(file, cb) { const fr = new FileReader(); fr.onload = () => cb(String(fr.result)); fr.readAsText(file); }
   function bind() {
+    $('#ctxmenu').addEventListener('click', e => { const b = e.target.closest('[data-ctx]'); if (b) ctxAction(b.dataset.ctx); });
+    document.addEventListener('pointerdown', e => { if (!e.target.closest('#ctxmenu')) closeCtx(); }, true);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCtx(); });
+    window.addEventListener('blur', closeCtx);
+    $('#mdcancel').addEventListener('click', () => $('#moddlg').close());
+    $('#moddlg').addEventListener('submit', e => {
+      e.preventDefault();
+      const err = editor.addModeration($('#md_y').value, $('#md_x').value, $('#md_w').value);
+      if (err) { toast(t(err), 'bad'); return; }
+      $('#moddlg').close(); toast(t('mod_added'), 'good');
+    });
+    [['#ov_lv', 'lv'], ['#ov_inner', 'inner'], ['#ov_outer', 'outer']].forEach(([q, k]) => $(q).addEventListener('change', e => { S.ov[k] = e.target.value; prefs(true); if (OVK.includes(S.current)) applyOverlay(S.current); }));
+    $('#ov_hl').addEventListener('change', e => { S.ov.hl = e.target.checked; prefs(true); if (OVK.includes(S.current)) applyOverlay(S.current); });
     $('#csvfile').addEventListener('change', e => {
       const fl = e.target.files[0]; if (!fl) return; e.target.value = '';
       const ext = fl.name.split('.').pop().toLowerCase(), done = ok => { if (ok && !editor.model.constructs.length) setView('model'); }, after = txt => done(setData(txt, fl.name));
@@ -1810,7 +1966,7 @@
         case 'prefix': autoPrefix(); break;
         case 'assign': if (editor.sel && editor.sel.type === 'construct') { editor.assign(editor.sel.id, S.selCols); S.selCols = []; renderIndicators(); renderProps(); } break;
         case 'addmod': editor.addModerator(editor.sel.id, $('#p_mod').value); break;
-        case 'overlay': S.showResults = !S.showResults; b.classList.toggle('on', S.showResults); editor.overlay = S.showResults ? editor._lastOverlay || null : null; editor.render(); break;
+        case 'overlay': S.showResults = !S.showResults; b.classList.toggle('on', S.showResults); editor.overlay = S.showResults ? editor._lastOverlay || null : null; editor.render(); renderResBar(); break;
         case 'modelimg': exportModelImage('svg'); break;
         case 'modelpng': exportModelImage('png'); break;
         case 'style': openStyle(); break;
@@ -1824,7 +1980,9 @@
         case 'groups': if (S.data && DV) DV.open('bin'); else toast(t('no_data'), 'bad'); break;
         case 'covimport': $('#covfile').click(); break;
         case 'mnew': { syncModel(); const copy = JSON.parse(JSON.stringify(editor.model)); S.models.push({ name: t('model') + ' ' + (S.models.length + 1), model: copy }); useModel(S.models.length - 1); toast(t('model_copied'), 'good'); break; }
-        case 'addquad': { const pth = editor.model.paths.find(q => q.id === editor.sel.id); if (!pth) break; if (editor.model.interactions.some(i => i.x === pth.from && i.m === pth.from && i.y === pth.to)) break; const a = editor.byId(pth.from), b = editor.byId(pth.to); editor.snapshot(); editor.model.interactions.push({ id: window.YPEditor.newId('i'), name: a.name + '²', x: pth.from, m: pth.from, y: pth.to, px: (a.x + b.x) / 2, py: Math.max(a.y, b.y) + 90 }); editor.changed(); break; }
+        case 'addquad': { const pth = editor.model.paths.find(q => q.id === editor.sel.id); if (pth) addQuadratic(pth); break; }
+        case 'modtool': { const sl = editor.sel, M = editor.model; if (sl && sl.type === 'path') { const p = M.paths.find(q => q.id === sl.id); openModDialog(p ? { x: p.from, y: p.to } : {}); } else openModDialog(sl && sl.type === 'construct' ? { y: sl.id } : {}); break; }
+        case 'runboot': setView('model'); openRun('bootstrap'); break;
         case 'copywriteup': { const w = $('#writeup'); if (w) (navigator.clipboard ? navigator.clipboard.writeText(w.innerText) : Promise.reject()).then(() => toast(t('copied'), 'good'), () => toast(t('copy_failed'), 'bad')); break; }
         case 'rerun': openRun(S.current); break;
       }

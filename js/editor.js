@@ -46,13 +46,26 @@
     if (this.model.paths.some(p => p.from === to && p.to === from)) return false;
     this.snapshot(); this.model.paths.push({ id: newId('p'), from, to }); this.changed(); return true;
   };
-  P.addModerator = function (pathId, modId) {
+  P.addModerator = function (pathId, modId, noSnapshot) {
     const p = this.model.paths.find(q => q.id === pathId); if (!p || modId === p.from || modId === p.to) return;
-    this.snapshot();
+    if (!noSnapshot) this.snapshot();
     if (!this.model.paths.some(q => q.from === modId && q.to === p.to)) this.model.paths.push({ id: newId('p'), from: modId, to: p.to });
     const a = this.byId(p.from), b = this.byId(p.to), m = this.byId(modId);
     this.model.interactions.push({ id: newId('i'), name: m.name + ' x ' + a.name, x: p.from, m: modId, y: p.to, px: (a.x + b.x) / 2, py: Math.min(a.y, b.y) - 90 });
     this.changed();
+  };
+  // SmartPLS-style "Add moderating effect": dependent Y, independent X and moderator W in one step. Adds X → Y when it is
+  // missing, W → Y (inside addModerator) and the interaction term. Returns '' or an i18n error key.
+  P.addModeration = function (y, x, w) {
+    const m = this.model;
+    if (!y || !x || !w || x === y || w === y || w === x) return 'mod_err_same';
+    if (m.paths.some(p => p.from === y && p.to === x)) return 'mod_err_reverse';
+    if (m.interactions.some(i => i.x === x && i.m === w && i.y === y)) return 'mod_exists';
+    this.snapshot(); // one undo step for the whole effect
+    let p = m.paths.find(q => q.from === x && q.to === y);
+    if (!p) { p = { id: newId('p'), from: x, to: y }; m.paths.push(p); }
+    this.addModerator(p.id, w, true);
+    return '';
   };
   P.assign = function (cid, names) {
     const c = this.byId(cid); if (!c || !c.indicators) return;
@@ -164,6 +177,13 @@
     return out;
   };
 
+  // Highlighted paths (overlay.look[key] = { b, sig }): width grows with |β| and non-significant paths are dashed and faded.
+  P.pathLook = function (key) {
+    const o = this.overlay, L = o && o.look && o.look[key];
+    if (!L) return { k: 1, ns: false };
+    return { k: o.highlight ? 1 + Math.min(1, Math.abs(L.b)) * 2.2 : 1, ns: o.highlight && L.sig === false };
+  };
+
   // --------------------------------------------------------------- render
   P.render = function () {
     const m = this.model, o = this.overlay, sel = this.sel, g = this.style();
@@ -194,8 +214,9 @@
       const da = this.dims(a), db = this.dims(b), e = this.elStyle(p.id);
       const s1 = shapeEdge(da.shape, a.x, a.y, b.x, b.y, da.rx, da.ry), s2 = shapeEdge(db.shape, b.x, b.y, a.x, a.y, db.rx + 2, db.ry + 2);
       const isSel = sel && sel.type === 'path' && sel.id === p.id;
-      const col = isSel ? 'var(--accent)' : (e.color || g.pathColor), w = (e.width || g.pathW) * (isSel ? 1.5 : 1);
-      body += `<g class="path${isSel ? ' sel' : ''}" data-pid="${p.id}"><line class="hit" x1="${s1[0]}" y1="${s1[1]}" x2="${s2[0]}" y2="${s2[1]}"/><line class="inner" x1="${s1[0]}" y1="${s1[1]}" x2="${s2[0]}" y2="${s2[1]}" marker-end="url(#${marker(col)})"${styleAttr({ stroke: col, 'stroke-width': w, 'stroke-dasharray': dash(e.style || g.pathStyle, w) })}/></g>`;
+      const hl = this.pathLook(p.from + '>' + p.to);
+      const col = isSel ? 'var(--accent)' : (e.color || g.pathColor), w = (e.width || g.pathW) * (isSel ? 1.5 : 1) * hl.k;
+      body += `<g class="path${isSel ? ' sel' : ''}${hl.ns ? ' ns' : ''}" data-pid="${p.id}"><line class="hit" x1="${s1[0]}" y1="${s1[1]}" x2="${s2[0]}" y2="${s2[1]}"/><line class="inner" x1="${s1[0]}" y1="${s1[1]}" x2="${s2[0]}" y2="${s2[1]}" marker-end="url(#${marker(col)})"${styleAttr({ stroke: col, 'stroke-width': w, 'stroke-dasharray': hl.ns ? dash('dashed', w / hl.k) : dash(e.style || g.pathStyle, w) })}/></g>`;
       if (o && o.paths && o.paths[p.from + '>' + p.to] !== undefined) body += label((s1[0] + s2[0]) / 2, (s1[1] + s2[1]) / 2, o.paths[p.from + '>' + p.to]);
     });
     // interactions
@@ -206,7 +227,8 @@
       const e1 = ellipseEdge(it.px, it.py, b.x, b.y, irx, iry), e2 = shapeEdge(db.shape, b.x, b.y, it.px, it.py, db.rx + 2, db.ry + 2);
       const isSel = sel && sel.type === 'inter' && sel.id === it.id;
       const ist = g.interStroke;
-      body += `<line class="modline" x1="${e1[0]}" y1="${e1[1]}" x2="${e2[0]}" y2="${e2[1]}" marker-end="url(#${marker(ist || 'var(--c3)')})"${styleAttr({ stroke: ist })}/>`;
+      const hl = this.pathLook(it.id + '>' + it.y);
+      body += `<line class="modline${hl.ns ? ' ns' : ''}" x1="${e1[0]}" y1="${e1[1]}" x2="${e2[0]}" y2="${e2[1]}" marker-end="url(#${marker(ist || 'var(--c3)')})"${styleAttr({ stroke: ist, 'stroke-width': hl.k !== 1 ? 1.6 * hl.k : '' })}/>`;
       if (o && o.paths && o.paths[it.id + '>' + it.y] !== undefined) body += label((e1[0] + e2[0]) / 2, (e1[1] + e2[1]) / 2, o.paths[it.id + '>' + it.y]);
       body += `<g class="inter${isSel ? ' sel' : ''}" data-iid="${it.id}"><ellipse cx="${it.px}" cy="${it.py}" rx="${irx}" ry="${iry}"${styleAttr({ fill: g.interFill, stroke: isSel ? '' : ist })}/><text x="${it.px}" y="${it.py + 4}" text-anchor="middle"${styleAttr({ fill: g.lvText, 'font-size': (g.lvFont - 1) + 'px' })}>${esc(fit(it.name, 2 * irx - 8, g.lvFont - 1))}</text><title>${esc(it.name)}</title></g>`;
     });
@@ -289,6 +311,17 @@
     });
     const end = () => { if (drag && drag.moved && this.hooks.change) this.hooks.change(true); drag = null; };
     svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+    svg.addEventListener('contextmenu', ev => {
+      ev.preventDefault();
+      const g = ev.target.closest('g'), pt = this.toModel(ev);
+      let s = null;
+      if (g && g.classList.contains('lv')) s = { type: 'construct', id: g.dataset.id };
+      else if (g && g.classList.contains('path')) s = { type: 'path', id: g.dataset.pid };
+      else if (g && g.classList.contains('inter')) s = { type: 'inter', id: g.dataset.iid };
+      else if (g && g.classList.contains('ind')) s = { type: 'indicator', cid: g.dataset.cid, name: g.dataset.name };
+      this.pending = null; this.select(s);
+      if (this.hooks.context) this.hooks.context(s, ev.clientX, ev.clientY, pt);
+    });
     svg.addEventListener('dblclick', ev => {
       const g = ev.target.closest('g.lv'); if (g && this.hooks.rename) this.hooks.rename(g.dataset.id);
     });

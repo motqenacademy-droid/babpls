@@ -83,6 +83,7 @@
         <button data-tool="select" class="on" data-it="tool_select">⬚ <span data-i="select"></span></button>
         <button data-tool="construct" data-it="tool_construct">◯ <span data-i="construct"></span></button>
         <button data-tool="path" data-it="tool_path">→ <span data-i="path"></span></button>
+        <button data-act="modtool" data-it="tool_mod">⊕ <span data-i="mod_btn"></span></button>
         <span class="sep"></span>
         <button class="icon" data-act="undo" data-it="undo">↶</button>
         <button class="icon" data-act="redo" data-it="redo">↷</button>
@@ -98,7 +99,16 @@
         <button data-act="modelimg" data-it="export_svg">SVG</button>
         <button data-act="modelpng" data-it="export_png">PNG</button>
       </div>
+      <div id="resbar" class="resbar" hidden>
+        <b data-i="ov_title"></b>
+        <label><span data-i="ov_lv"></span><select id="ov_lv"></select></label>
+        <label><span data-i="ov_inner"></span><select id="ov_inner"></select></label>
+        <label><span data-i="ov_outer"></span><select id="ov_outer"></select></label>
+        <label class="chk"><input type="checkbox" id="ov_hl"> <span data-i="ov_hl"></span></label>
+        <span id="ov_hint" class="note"></span>
+      </div>
       <svg id="canvas" data-tool="select" aria-label="Path model"></svg>
+      <div id="ctxmenu" class="ctxmenu" role="menu" hidden></div>
     </div>
     <aside id="props" class="side props"></aside>
   </section>
@@ -117,6 +127,20 @@
     <p id="rundesc" class="note"></p>
     <div id="runfields" class="fields"></div>
     <menu><button type="button" id="runcancel" data-i="cancel"></button><button class="primary" type="submit" data-i="start"></button></menu>
+  </form>
+</dialog>
+
+<dialog id="moddlg">
+  <form method="dialog">
+    <h2 data-i="mod_dlg_title"></h2>
+    <p class="note" data-i="mod_dlg_note"></p>
+    <div class="fields">
+      <label><span data-i="mod_dep"></span><select id="md_y"></select></label>
+      <label><span data-i="mod_ind"></span><select id="md_x"></select></label>
+      <label><span data-i="mod_mod"></span><select id="md_w"></select></label>
+    </div>
+    <p class="note" id="md_preview"></p>
+    <menu><button type="button" id="mdcancel" data-i="cancel"></button><button class="primary" type="submit" id="mdok" data-i="add_moderator"></button></menu>
   </form>
 </dialog>
 
