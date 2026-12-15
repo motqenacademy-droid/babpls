@@ -66,6 +66,29 @@ const URL = process.env.BABPLS_URL || 'http://127.0.0.1:8765/index.html';
   if (!(await p.locator('#canvas .err').count())) throw new Error('CB-SEM error terms not drawn');
   await p.selectOption('#ov_err', 'none'); if (await p.locator('#canvas .err').count()) throw new Error('error terms not hidden');
   await p.selectOption('#ov_err', 'var');
+  // error covariance drawn with the path tool (indicator → indicator), shown with its correlation after CB-SEM; disturbances
+  const ib = n => p.evaluate(n => { const g = [...document.querySelectorAll('#canvas g.ind')].find(x => x.dataset.name === n).getBoundingClientRect(); return [g.x + g.width / 2, g.y + g.height / 2]; }, n);
+  await p.click('[data-tool=path]'); { const a = await ib('sat_1'), c = await ib('sat_3'); await p.mouse.move(...a); await p.mouse.down(); await p.mouse.move(...c, { steps: 6 }); await p.mouse.up(); }
+  await p.click('[data-tool=select]');
+  if (await p.locator('#canvas g.ecov').count() !== 1) throw new Error('error covariance not drawn');
+  await p.click('#calcbtn'); await p.click('#calcmenu [data-run=cbsem]'); await p.fill('#runfields [name=cbBoot]', '0');
+  await p.click('#rundlg button[type=submit]'); await p.waitForSelector('.restabs [data-kind=cbsem].on', { timeout: 120000 });
+  await p.click('[data-view=model]');
+  if (!(await p.locator('#canvas g.ecov .plab').count())) throw new Error('error correlation not labelled');
+  if (!(await p.locator('#canvas .err.dist').count())) throw new Error('disturbance terms not drawn');
+  for (const v of ['factors', 'errors', 'none', 'all']) await p.selectOption('#ov_corr', v);
+  await p.selectOption('#ov_est', 'raw'); await p.selectOption('#ov_est', 'std');
+  // higher-order construct and a note from the canvas menu; hide/show indicators
+  const cvb = await p.locator('#canvas').boundingBox();
+  await p.mouse.click(cvb.x + 20, cvb.y + 20, { button: 'right' }); await p.click('#ctxmenu [data-ctx=hoc]');
+  await p.fill('#hoc_name', 'HOC test'); await p.$$eval('#hoc_list input', is => is.slice(0, 2).forEach(i => { i.checked = true; })); await p.click('#hocok');
+  if (!(await p.evaluate(() => window.BabPls.editor.model.constructs.some(c => c.name === 'HOC test' && c.hideInd && c.indicators.length > 2)))) throw new Error('higher-order construct not created');
+  await p.click('[data-act=undo]');
+  await p.mouse.click(cvb.x + 20, cvb.y + 20, { button: 'right' }); await p.click('#ctxmenu [data-ctx=addnote]');
+  await p.fill('#p_note', 'note'); await p.press('#p_note', 'Tab');
+  if (await p.locator('#canvas g.note').count() !== 1) throw new Error('note not added');
+  for (let k = 0; k < 3; k++) await p.click('[data-act=undo]'); // note text, note, error covariance
+  if (await p.locator('#canvas g.ecov').count()) throw new Error('undo did not remove the error covariance');
   console.log('ok diagram results bar and moderation dialog');
   // example gallery: every guide's "Run this analysis" button opens the dialog with the described settings
   const small = { samples: '100', permutations: '50', bootSamples: '50', reps: '2', starts: '3', cbBoot: '0' };

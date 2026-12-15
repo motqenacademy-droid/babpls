@@ -65,6 +65,8 @@
     exo.forEach((a, x) => exo.forEach((b, y) => { if (y >= x) par.push({ t: 'P', a, b }); }));
     for (let j = 0; j < m; j++) if (spec.pred[j].length) par.push({ t: 'P', a: j, b: j });
     for (let k = 0; k < p; k++) if (!(single.has(k) && spec.lv.filter(l => l.idx.includes(k)).length === 1)) par.push({ t: 'T', k });
+    // error covariances drawn in the editor (model.ecov: [{ a, b }] indicator names)
+    (model.ecov || []).forEach(e => { const a = prep.names.indexOf(e.a), b = prep.names.indexOf(e.b); if (a >= 0 && b >= 0 && a !== b && !par.some(pp => pp.t === 'TC' && ((pp.a === a && pp.b === b) || (pp.a === b && pp.b === a)))) par.push({ t: 'TC', a, b }); });
     const q = par.length, df = p * (p + 1) / 2 - q;
     if (df < 0) throw new Error('cbsem_unidentified');
     // ---- start values
@@ -74,20 +76,23 @@
       if (pp.t === 'L') th[z] = S[pp.k][spec.lv[pp.j].idx[0]] / fvar[pp.j];
       else if (pp.t === 'B') th[z] = 0;
       else if (pp.t === 'P') th[z] = pp.a === pp.b ? (spec.pred[pp.a].length ? 0.5 : 1) * fvar[pp.a] : 0;
+      else if (pp.t === 'TC') th[z] = 0;
       else th[z] = 0.5 * S[pp.k][pp.k];
     });
     const build = t => {
-      const L = zeros(p, m), B = zeros(m, m), Ps = zeros(m, m), Th = new Array(p).fill(0);
+      const L = zeros(p, m), B = zeros(m, m), Ps = zeros(m, m), Th = new Array(p).fill(0), TC = [];
       spec.lv.forEach((l, j) => { L[l.idx[0]][j] = 1; });
       par.forEach((pp, z) => {
         if (pp.t === 'L') L[pp.k][pp.j] = t[z];
         else if (pp.t === 'B') B[pp.i][pp.j] = t[z];
         else if (pp.t === 'P') { Ps[pp.a][pp.b] = t[z]; Ps[pp.b][pp.a] = t[z]; }
+        else if (pp.t === 'TC') TC.push([pp.a, pp.b, t[z]]);
         else Th[pp.k] = t[z];
       });
       const A = inverse(eye(m).map((r, i) => r.map((v, k) => v - B[i][k])));
       const M = matmul(matmul(A, Ps), transpose(A));
       const Sig = matmul(matmul(L, M), transpose(L)); for (let k = 0; k < p; k++) Sig[k][k] += Th[k];
+      TC.forEach(([a, b, v]) => { Sig[a][b] += v; Sig[b][a] += v; });
       return { L, B, Ps, Th, A, M, Sig };
     };
     const F = t => {
@@ -104,6 +109,7 @@
         if (pp.t === 'L') g[z] = 2 * WLM[pp.k][pp.j];
         else if (pp.t === 'B') g[z] = 2 * MGA[pp.j][pp.i];
         else if (pp.t === 'P') g[z] = pp.a === pp.b ? H[pp.a][pp.a] : 2 * H[pp.a][pp.b];
+        else if (pp.t === 'TC') g[z] = 2 * W[pp.a][pp.b];
         else g[z] = W[pp.k][pp.k];
       });
       return g;
@@ -164,7 +170,7 @@
     const names = spec.lv.map(l => l.name), ind = prep.names;
     const sdx = k => Math.sqrt(Sig[k][k]), sdl = j => Math.sqrt(M[j][j]);
     const z2p = z => 2 * (1 - pnorm(Math.abs(z)));
-    const loadings = [], paths = [], covs = [], resid = [];
+    const loadings = [], paths = [], covs = [], resid = [], ecovs = [];
     spec.lv.forEach((l, j) => l.idx.forEach((k, qq) => {
       const z = par.findIndex(pp => pp.t === 'L' && pp.k === k && pp.j === j), est = st.L[k][j];
       loadings.push({ construct: names[j], indicator: ind[k], est, se: z >= 0 ? se[z] : NaN, z: z >= 0 ? est / se[z] : NaN, p: z >= 0 ? z2p(est / se[z]) : NaN, std: est * sdl(j) / sdx(k), fixed: z < 0 });
@@ -175,6 +181,8 @@
       if (pp.t === 'P') covs.push({ a: names[pp.a], b: names[pp.b], est, se: se[z], z: zz, p: z2p(zz), std: pp.a === pp.b ? est / M[pp.a][pp.a] : est / Math.sqrt(st.Ps[pp.a][pp.a] * st.Ps[pp.b][pp.b]), kind: pp.a === pp.b ? (spec.pred[pp.a].length ? 'resid' : 'var') : 'cov' });
       if (pp.t === 'T') resid.push({ indicator: ind[pp.k], est, se: se[z], z: zz, p: z2p(zz), std: est / Sig[pp.k][pp.k] });
     });
+    // error covariances; std = correlation of the two error terms (lavaan std.all)
+    par.forEach((pp, z) => { if (pp.t !== 'TC') return; const est = th[z], zz = est / se[z], ta = st.Th[pp.a], tb = st.Th[pp.b]; ecovs.push({ a: ind[pp.a], b: ind[pp.b], est, se: se[z], z: zz, p: z2p(zz), std: ta > 0 && tb > 0 ? est / Math.sqrt(ta * tb) : NaN }); });
     const r2 = []; for (let j = 0; j < m; j++) if (spec.pred[j].length) r2.push({ construct: names[j], r2: 1 - st.Ps[j][j] / M[j][j] });
     const Bs = zeros(m, m); for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) if (st.B[i][j]) Bs[i][j] = st.B[i][j] * sdl(j) / sdl(i);
     const T = inverse(eye(m).map((r, i) => r.map((v, k) => v - Bs[i][k]))).map((r, i) => r.map((v, k) => (i === k ? v - 1 : v)));
@@ -194,7 +202,7 @@
       const isAnc = (a, b) => { const stck = [b], seen = new Set(); while (stck.length) { const u = stck.pop(); if (u === a) return true; if (seen.has(u)) continue; seen.add(u); spec.pred[u].forEach(v => stck.push(v)); } return false; };
       const cands = [];
       for (let k = 0; k < p; k++) for (let j = 0; j < m; j++) if (!spec.lv[j].idx.includes(k)) cands.push({ type: 'load', k, j, label: names[j] + ' =~ ' + ind[k], D: () => { const D = zeros(p, p); for (let b = 0; b < p; b++) { D[k][b] += RL[j][b]; D[b][k] += RL[j][b]; } return D; } });
-      for (let a = 0; a < p; a++) for (let b = a + 1; b < p; b++) cands.push({ type: 'ecov', a, b, label: ind[a] + ' ~~ ' + ind[b], D: () => { const D = zeros(p, p); D[a][b] = D[b][a] = 1; return D; } });
+      for (let a = 0; a < p; a++) for (let b = a + 1; b < p; b++) if (!par.some(pp => pp.t === 'TC' && ((pp.a === a && pp.b === b) || (pp.a === b && pp.b === a)))) cands.push({ type: 'ecov', a, b, label: ind[a] + ' ~~ ' + ind[b], D: () => { const D = zeros(p, p); D[a][b] = D[b][a] = 1; return D; } });
       for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) if (i !== j && !spec.pred[j].includes(i) && !isAnc(j, i)) cands.push({ type: 'path', i, j, label: names[j] + ' ~ ' + names[i], D: () => { const Eji = zeros(m, m); Eji[j][i] = 1; const dM0 = matmul(matmul(st.A, Eji), M); const dM = dM0.map((r, a) => r.map((v, b) => v + dM0[b][a])); return matmul(matmul(st.L, dM), transpose(st.L)); } });
       const endo = []; for (let j = 0; j < m; j++) if (spec.pred[j].length) endo.push(j);
       endo.forEach((a, x) => endo.forEach((b, y) => { if (y > x) cands.push({ type: 'rcov', a, b, label: names[a] + ' ~~ ' + names[b], D: () => { const E2 = zeros(m, m); E2[a][b] = E2[b][a] = 1; return matmul(matmul(st.L, matmul(matmul(st.A, E2), transpose(st.A))), transpose(st.L)); } }); }));
@@ -242,7 +250,7 @@
       boot = { samples: B, failed };
     }
     if (progress) progress(1);
-    return { kind: 'cbsem', n, fit, loadings, paths, covs, resid, r2, effects, reliability, constructs: names, lvcorr, indicators: ind, resCorr, mi, boot, heywood: resid.some(r => r.est < 0) || covs.some(c => c.kind !== 'cov' && c.est < 0) };
+    return { kind: 'cbsem', n, fit, loadings, paths, covs, resid, ecovs, r2, effects, reliability, constructs: names, lvcorr, indicators: ind, resCorr, mi, boot, heywood: resid.some(r => r.est < 0) || covs.some(c => c.kind !== 'cov' && c.est < 0) };
   }
 
   // ------------------------------------------------------------- FIMIX-PLS

@@ -105,6 +105,8 @@
         <label><span data-i="ov_inner"></span><select id="ov_inner"></select></label>
         <label><span data-i="ov_outer"></span><select id="ov_outer"></select></label>
         <label id="ov_errw" hidden><span data-i="ov_err"></span><select id="ov_err"></select></label>
+        <label id="ov_corrw" hidden><span data-i="ov_corr"></span><select id="ov_corr"></select></label>
+        <label id="ov_estw" hidden><span data-i="ov_est"></span><select id="ov_est"></select></label>
         <label class="chk"><input type="checkbox" id="ov_hl"> <span data-i="ov_hl"></span></label>
         <span id="ov_hint" class="note"></span>
       </div>
@@ -142,6 +144,20 @@
     </div>
     <p class="note" id="md_preview"></p>
     <menu><button type="button" id="mdcancel" data-i="cancel"></button><button class="primary" type="submit" id="mdok" data-i="add_moderator"></button></menu>
+  </form>
+</dialog>
+
+<dialog id="hocdlg">
+  <form method="dialog">
+    <h2 data-i="hoc_title"></h2>
+    <p class="note" data-i="hoc_note"></p>
+    <div class="fields">
+      <label><span data-i="name"></span><input id="hoc_name" required></label>
+      <label><span data-i="hoc_type"></span><select id="hoc_type"><option value="rr" data-i="hoc_rr"></option><option value="rf" data-i="hoc_rf"></option></select></label>
+    </div>
+    <p><b data-i="hoc_lower"></b></p>
+    <div id="hoc_list" class="hoclist"></div>
+    <menu><button type="button" id="hoccancel" data-i="cancel"></button><button class="primary" type="submit" id="hocok" data-i="hoc_create"></button></menu>
   </form>
 </dialog>
 

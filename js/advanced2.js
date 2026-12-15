@@ -246,7 +246,7 @@
     const res = base.results[0], keys = res.rows.map(x => x.key);
     const bootGroup = (rows, phase) => {
       const prep = E.prepare(ds, model, Object.assign({}, settings, { rows })), n = prep.raw[0].length;
-      const indNames = prep.names.concat(prep.spec.inter.map(it => it.name)), f0 = E.fitFull(prep.raw, prep.spec, settings), init = { full: f0.w, base: f0.stage1W };
+      const indNames = prep.names.concat(prep.spec.extraNames), f0 = E.fitFull(prep.raw, prep.spec, settings), init = { full: f0.w, base: f0.stage1W };
       const draws = keys.map(() => []);
       for (let b = 0; b < B; b++) {
         const idx = Int32Array.from({ length: n }, () => Math.floor(rand() * n));

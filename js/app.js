@@ -27,7 +27,7 @@
   const S = {
     name: 'Untitled', data: null, dataVer: 0, dataName: '', ds: null, desc: null,
     settings: Object.assign({}, E.DEFAULTS), results: {}, view: 'data', current: null, section: null,
-    selCols: [], lang: 'ar', theme: 'auto', showResults: true, ov: { lv: 'r2', inner: 'coef_p', outer: 'load', err: 'var', hl: false }, dataSel: null,
+    selCols: [], lang: 'ar', theme: 'auto', showResults: true, ov: { lv: 'r2', inner: 'coef_p', outer: 'load', err: 'var', corr: 'all', est: 'std', hl: false }, dataSel: null,
     ap: { palette: 'theme', decimals: 2, uiFont: 'system', uiScale: 100 }, ts: tsPreset('apa'), help: 'start',
     models: [], cur: 0, history: [], fromMatrix: null, cmp: null
   };
@@ -356,6 +356,13 @@
       el.innerHTML = `<h3>${t('interaction')}</h3><label>${t('name')}<input id="p_iname" value="${esc(it.name)}"></label>
         <p class="note">${t('two_stage')}</p><button class="danger" data-act="delete">${t('delete')}</button>`;
       $('#p_iname').addEventListener('change', e => { const v = e.target.value.trim(); if (!v) return; editor.snapshot(); it.name = v; editor.changed(); });
+    } else if (s.type === 'note') {
+      const n = (m.notes || []).find(x => x.id === s.id); if (!n) return;
+      el.innerHTML = `<h3>${t('note')}</h3><label>${t('note_text')}<textarea id="p_note" rows="5" dir="auto">${esc(n.text)}</textarea></label><button class="danger" data-act="delete">${t('delete')}</button>`;
+      $('#p_note').addEventListener('change', e => { editor.snapshot(); n.text = e.target.value; editor.render(); autosave(); });
+    } else if (s.type === 'ecov') {
+      const e = (m.ecov || []).find(x => x.id === s.id); if (!e) return;
+      el.innerHTML = `<h3>${t('ecov')}</h3><p><b>${esc(e.a)}</b> ↔ <b>${esc(e.b)}</b></p><p class="note">${t('ecov_note')}</p><button class="danger" data-act="delete">${t('delete')}</button>`;
     } else if (s.type === 'indicator') {
       el.innerHTML = `<h3>${t('indicator')}</h3><p><b>${esc(s.name)}</b></p><button class="danger" data-act="delete">${t('remove_from_construct')}</button>`;
     }
@@ -364,9 +371,9 @@
 
   // ------------------------------------------------------------- analyses
   const TASKS = {
-    pls: { doc: 'pls', title: 'an_pls', fields: ['scheme', 'missing', 'maxIter', 'consistent', 'weightVar'] },
-    plsc: { doc: 'plsc', title: 'an_plsc', task: 'pls', fields: ['scheme', 'missing', 'maxIter', 'weightVar'], preset: { consistent: true } },
-    bootstrap: { doc: 'bootstrap', title: 'an_bootstrap', fields: ['samples', 'ci', 'test', 'alpha', 'seed', 'scheme', 'missing', 'consistent', 'weightVar'] },
+    pls: { doc: 'pls', title: 'an_pls', fields: ['scheme', 'missing', 'maxIter', 'consistent', 'weightVar', 'interMethod'] },
+    plsc: { doc: 'plsc', title: 'an_plsc', task: 'pls', fields: ['scheme', 'missing', 'maxIter', 'weightVar', 'interMethod'], preset: { consistent: true } },
+    bootstrap: { doc: 'bootstrap', title: 'an_bootstrap', fields: ['samples', 'ci', 'test', 'alpha', 'seed', 'scheme', 'missing', 'consistent', 'weightVar', 'interMethod'] },
     blindfolding: { doc: 'blindfolding', title: 'an_blindfolding', fields: ['distance', 'scheme', 'missing'] },
     predict: { doc: 'predict', title: 'an_predict', fields: ['folds', 'reps', 'seed', 'scheme', 'missing'] },
     ipma: { doc: 'ipma', title: 'an_ipma', fields: ['target', 'scaleMin', 'scaleMax', 'scheme', 'missing'] },
@@ -398,6 +405,7 @@
     let ctrl;
     switch (k) {
       case 'scheme': ctrl = opt(['path', 'factor', 'centroid']); break;
+      case 'interMethod': ctrl = opt(['twostage', 'product', 'orthogonal']) + `<small>${t('inter_method_hint')}</small>`; break;
       case 'missing': ctrl = opt(['mean', 'casewise']); break;
       case 'maxIter': ctrl = num(10, 100000); break;
       case 'consistent': return `<label class="check"><input type="checkbox" name="consistent"${st.consistent ? ' checked' : ''}> ${t('f_consistent')}</label>`;
@@ -500,7 +508,7 @@
     S['last_' + kind] = fd;
     const settings = Object.assign({}, S.settings, {
       scheme: fd.scheme || S.settings.scheme, missing: fd.missing || S.settings.missing,
-      maxIter: fd.maxIter ? +fd.maxIter : S.settings.maxIter, consistent: !!fd.consistent, weightVar: fd.weightVar || undefined
+      maxIter: fd.maxIter ? +fd.maxIter : S.settings.maxIter, consistent: !!fd.consistent, weightVar: fd.weightVar || undefined, interMethod: fd.interMethod || 'twostage'
     }, TASKS[kind].preset || {});
     if (fd.scheme) { S.settings.scheme = fd.scheme; S.settings.missing = fd.missing || S.settings.missing; }
     const opts = {
@@ -585,10 +593,12 @@
   // (width by |β|, non-significant paths dashed). p and t values come from a bootstrap run of the same model.
   const OVK = ['pls', 'plsc', 'bootstrap', 'cbsem'];
   const OV_OPTS = {
-    lv: ['r2', 'r2adj', 'ave', 'rhoc', 'alpha', 'none'],
+    lv: ['r2', 'r2adj', 'ave', 'rhoc', 'rhoa', 'alpha', 'none'],
     inner: ['coef_p', 'coef_t', 'coef', 'p', 't', 'f2', 'none'],
     outer: ['load_p', 'load_t', 'load', 'p', 't', 'none'],
-    err: ['var', 'std', 'none']
+    err: ['var', 'std', 'none'],
+    corr: ['all', 'factors', 'errors', 'none'],
+    est: ['std', 'raw']
   };
   const ovNeedsBoot = () => /p|t/.test(S.ov.inner.replace('coef', '')) || /p|t/.test(S.ov.outer.replace('load', ''));
   function bootFor(kind, model) { // a bootstrap result for exactly this model, to add p/t values to PLS output
@@ -600,7 +610,7 @@
     const m = editor.model;
     if (sig(r.meta.model) !== sig(m)) { editor.overlay = null; editor._lastOverlay = null; editor.render(); renderResBar(); return; }
     const ids = m.constructs.map(c => c.id).concat(m.interactions.map(i => i.id));
-    const O = S.ov, ov = { paths: {}, r2: {}, outer: {}, err: null, look: {}, highlight: !!O.hl, kind, hasBoot: false };
+    const O = S.ov, ov = { paths: {}, r2: {}, outer: {}, err: null, ecov: {}, fcorr: null, dist: null, look: {}, highlight: !!O.hl, kind, hasBoot: false };
     const pathTxt = (b, p, t, f2) => {
       const has = v => v !== undefined && isFinite(v);
       switch (O.inner) {
@@ -625,21 +635,30 @@
       }
     };
     const lvTxt = (o) => {
-      const v = { r2: o.r2, r2adj: o.r2adj, ave: o.ave, rhoc: o.rhoc, alpha: o.alpha }[O.lv];
-      const lab = { r2: 'R²', r2adj: 'R² adj', ave: 'AVE', rhoc: 'ρc', alpha: 'α' }[O.lv];
+      const v = { r2: o.r2, r2adj: o.r2adj, ave: o.ave, rhoc: o.rhoc, rhoa: o.rhoa, alpha: o.alpha }[O.lv];
+      const lab = { r2: 'R²', r2adj: 'R² adj', ave: 'AVE', rhoc: 'ρc', rhoa: 'ρA', alpha: 'α' }[O.lv];
       return O.lv === 'none' || v === undefined || !isFinite(v) ? '' : lab + ' ' + f(v);
     };
     if (r.kind === 'cbsem') { // standardised CB-SEM estimates; p and z from the ML standard errors
       const id = nm => ids[r.constructs.indexOf(nm)];
       ov.hasBoot = true;
-      r.paths.forEach(p => { const k = id(p.from) + '>' + id(p.to); ov.paths[k] = pathTxt(p.std, p.p, p.z); ov.look[k] = { b: p.std, sig: p.p < 0.05 }; });
+      const raw = O.est === 'raw', E_ = x => (raw ? x.est : x.std);
+      r.paths.forEach(p => { const k = id(p.from) + '>' + id(p.to); ov.paths[k] = pathTxt(E_(p), p.p, p.z); ov.look[k] = { b: p.std, sig: p.p < 0.05 }; });
       r.constructs.forEach((nm, j) => {
         const rr = r.r2.find(x => x.construct === nm), rel = r.reliability[j] || {};
         const txt = lvTxt({ r2: rr ? rr.r2 : undefined, ave: rel.ave, rhoc: rel.cr }); if (txt) ov.r2[id(nm)] = txt;
       });
-      m.constructs.forEach(c => { ov.outer[c.id] = c.indicators.map(ind => { const l = r.loadings.find(x => x.construct === c.name && x.indicator === ind); return l ? outTxt(l.std, l.p, l.z) : ''; }); });
+      m.constructs.forEach(c => { ov.outer[c.id] = c.indicators.map(ind => { const l = r.loadings.find(x => x.construct === c.name && x.indicator === ind); return l ? outTxt(E_(l), l.p, l.z) : ''; }); });
       // indicator error terms (SmartPLS 4 draws them as small circles beside the indicators)
-      if (O.err !== 'none') { ov.err = {}; m.constructs.forEach(c => { ov.err[c.id] = c.indicators.map(ind => { const e = (r.resid || []).find(x => x.indicator === ind); return e ? f(O.err === 'std' ? e.std : e.est) : f(0); }); }); }
+      if (O.err !== 'none') {
+        ov.err = {}; ov.dist = {};
+        m.constructs.forEach(c => { ov.err[c.id] = c.indicators.map(ind => { const e = (r.resid || []).find(x => x.indicator === ind); return e ? f(O.err === 'std' ? e.std : e.est) : f(0); }); });
+        r.covs.filter(c => c.kind === 'resid').forEach(c => { if (id(c.a)) ov.dist[id(c.a)] = f(O.err === 'std' ? c.std : c.est); });
+      }
+      // correlations: exogenous factors and the error covariances drawn in the model
+      const sigTxt = x => f(E_(x)) + (isFinite(x.p) && O.inner !== 'coef' && O.inner !== 'none' ? ' (' + fp(x.p) + ')' : '');
+      if (O.corr === 'all' || O.corr === 'factors') ov.fcorr = r.covs.filter(c => c.kind === 'cov' && id(c.a) && id(c.b)).map(c => ({ a: id(c.a), b: id(c.b), txt: sigTxt(c) }));
+      if (O.corr === 'all' || O.corr === 'errors') (m.ecov || []).forEach(e => { const x = (r.ecovs || []).find(y => (y.a === e.a && y.b === e.b) || (y.a === e.b && y.b === e.a)); if (x) ov.ecov[e.id] = sigTxt(x); });
     } else {
       const base = r.kind === 'bootstrap' ? r.base : r, boot = bootFor(kind, m), st = {};
       if (boot) { ov.hasBoot = true; boot.rows.forEach(x => { st[x.key] = x; }); }
@@ -653,7 +672,7 @@
         });
         if (j < m.constructs.length) {
           const rel = (base.reliability || [])[j] || {}, endo = base.pred[j].length > 0, multi = base.indicators[j].length > 1 && base.modes[j] === 'A';
-          const txt = lvTxt({ r2: endo ? base.r2[j] : undefined, r2adj: endo ? base.r2adj[j] : undefined, ave: multi ? rel.ave : undefined, rhoc: multi ? rel.rhoC : undefined, alpha: multi ? rel.alpha : undefined });
+          const txt = lvTxt({ r2: endo ? base.r2[j] : undefined, r2adj: endo ? base.r2adj[j] : undefined, ave: multi ? rel.ave : undefined, rhoc: multi ? rel.rhoC : undefined, rhoa: multi ? rel.rhoA : undefined, alpha: multi ? rel.alpha : undefined });
           if (txt) ov.r2[ids[j]] = txt;
           ov.outer[ids[j]] = base.indicators[j].map((ind, q) => {
             const B = base.modes[j] === 'B', key = (B ? 'weight|' : 'loading|') + ind + ' <- ' + name;
@@ -668,9 +687,9 @@
     const bar = $('#resbar'); if (!bar) return;
     const ov = editor._lastOverlay; bar.hidden = !ov || !S.showResults;
     if (bar.hidden) return;
-    const fill = (sel, key, list) => { sel.innerHTML = list.filter(v => !(ov.kind === 'cbsem' && ['r2adj', 'alpha', 'f2'].includes(v))).map(v => `<option value="${v}"${S.ov[key] === v ? ' selected' : ''}>${esc(t('ov_' + key + '_' + v))}</option>`).join(''); };
-    fill($('#ov_lv'), 'lv', OV_OPTS.lv); fill($('#ov_inner'), 'inner', OV_OPTS.inner); fill($('#ov_outer'), 'outer', OV_OPTS.outer); fill($('#ov_err'), 'err', OV_OPTS.err);
-    $('#ov_errw').hidden = ov.kind !== 'cbsem';
+    const fill = (sel, key, list) => { sel.innerHTML = list.filter(v => !(ov.kind === 'cbsem' && ['r2adj', 'alpha', 'f2', 'rhoa'].includes(v))).map(v => `<option value="${v}"${S.ov[key] === v ? ' selected' : ''}>${esc(t('ov_' + key + '_' + v))}</option>`).join(''); };
+    fill($('#ov_lv'), 'lv', OV_OPTS.lv); fill($('#ov_inner'), 'inner', OV_OPTS.inner); fill($('#ov_outer'), 'outer', OV_OPTS.outer); fill($('#ov_err'), 'err', OV_OPTS.err); fill($('#ov_corr'), 'corr', OV_OPTS.corr); fill($('#ov_est'), 'est', OV_OPTS.est);
+    $('#ov_errw').hidden = $('#ov_corrw').hidden = $('#ov_estw').hidden = ov.kind !== 'cbsem';
     $('#ov_hl').checked = !!S.ov.hl;
     $('#ov_hint').innerHTML = !ov.hasBoot && (ovNeedsBoot() || S.ov.hl) ? `${esc(t('ov_boot_hint'))}<button type="button" data-act="runboot">${esc(t('an_bootstrap'))}</button>` : '';
   }
@@ -698,7 +717,7 @@
     const it = (act, label, cls) => items.push(`<button type="button" role="menuitem" data-ctx="${act}"${cls ? ` class="${cls}"` : ''}>${esc(label)}</button>`);
     const hr = () => items.push('<hr>');
     if (!s) {
-      it('addlv', t('ctx_addlv')); it('addmodsel', t('add_moderator') + '…'); hr(); it('layout', t('layout')); it('fit', t('fit'));
+      it('addlv', t('ctx_addlv')); it('addnote', t('ctx_addnote')); it('addmodsel', t('add_moderator') + '…'); it('hoc', t('hoc_title') + '…'); hr(); it('layout', t('layout')); it('fit', t('fit'));
     } else if (s.type === 'construct') {
       const c = editor.byId(s.id); if (!c) return;
       items.push(`<div class="ctxhead">${esc(c.name)}</div>`);
@@ -706,7 +725,8 @@
       it('mode', c.mode === 'B' ? t('ctx_to_a') : t('ctx_to_b'));
       ['left', 'right', 'top', 'bottom'].forEach(side => { if (c.side !== side) it('side:' + side, t('ctx_side', { s: t('side_' + side) })); });
       if (S.selCols.length) it('assign', t('assign_selected', { n: S.selCols.length }));
-      hr(); it('addmodto', t('add_moderator') + '…');
+      if (c.indicators.length) it('hideind', c.hideInd ? t('ctx_showind') : t('ctx_hideind'));
+      hr(); it('addmodto', t('add_moderator') + '…'); it('hoc', t('hoc_title') + '…');
       if (M.paths.some(p => p.to === c.id)) it('addquadto', t('add_quadratic') + '…');
       hr(); it('delete', t('delete'), 'danger');
     } else if (s.type === 'path') {
@@ -716,7 +736,13 @@
     } else if (s.type === 'inter') {
       it('delete', t('delete'), 'danger');
     } else if (s.type === 'indicator') {
-      it('delete', t('remove_from_construct'), 'danger');
+      items.push(`<div class="ctxhead">${esc(s.name)}</div>`);
+      it('ecovfrom', t('ctx_ecov') + '…'); hr(); it('delete', t('remove_from_construct'), 'danger');
+    } else if (s.type === 'ecov') {
+      const e = (M.ecov || []).find(x => x.id === s.id); if (!e) return;
+      items.push(`<div class="ctxhead">${esc(e.a)} ↔ ${esc(e.b)}</div>`); it('delete', t('delete'), 'danger');
+    } else if (s.type === 'note') {
+      it('editnote', t('ctx_editnote')); hr(); it('delete', t('delete'), 'danger');
     }
     menu.innerHTML = items.join(''); menu.hidden = false;
     menu._ctx = { s, pt };
@@ -732,6 +758,11 @@
     if (act === 'layout') return editor.autoLayout();
     if (act === 'fit') return editor.fit();
     if (act === 'addmodsel') return openModDialog();
+    if (act === 'addnote') { editor.addNote(Math.round(pt.x), Math.round(pt.y), ''); return focusNote(); }
+    if (act === 'editnote') return focusNote();
+    if (act === 'hideind') { const c = editor.byId(s.id); editor.snapshot(); c.hideInd = !c.hideInd; editor.changed(); return; }
+    if (act === 'ecovfrom') { editor.setTool('path'); editor.pendingInd = s.name; editor.render(); toast(t('ecov_pick'), 'info'); return; }
+    if (act === 'hoc') return openHOC(s && s.type === 'construct' ? s.id : null);
     if (act === 'delete') return editor.removeSelected();
     if (act === 'rename') { setTimeout(() => { const i = $('#p_name'); if (i) { i.focus(); i.select(); } }, 30); return; }
     if (act === 'assign') { editor.assign(s.id, S.selCols); S.selCols = []; renderIndicators(); renderProps(); return; }
@@ -743,6 +774,29 @@
       const p = act === 'addquad' ? M.paths.find(q => q.id === s.id) : M.paths.find(q => q.to === s.id); if (!p) return;
       editor.select({ type: 'path', id: p.id }); return addQuadratic(p);
     }
+  }
+  function focusNote() { setTimeout(() => { const i = $('#p_note'); if (i) { i.focus(); i.select(); } }, 30); }
+  // Higher-order construct by the repeated-indicators approach (Becker, Klein & Wetzels, 2012; Sarstedt et al., 2019):
+  // the new construct takes all indicators of the chosen lower-order constructs.
+  function openHOC(pre) {
+    const cs = editor.model.constructs.filter(c => c.indicators.length); if (cs.length < 2) { toast(t('hoc_need2'), 'bad'); return; }
+    $('#hoc_name').value = ''; $('#hoc_type').value = 'rr';
+    $('#hoc_list').innerHTML = cs.map(c => `<label class="check"><input type="checkbox" value="${c.id}"${c.id === pre ? ' checked' : ''}> ${esc(c.name)}</label>`).join('');
+    $('#hocdlg').showModal(); $('#hoc_name').focus();
+  }
+  function createHOC() {
+    const M = editor.model, ids = $$('#hoc_list input:checked').map(i => i.value), name = $('#hoc_name').value.trim(), type = $('#hoc_type').value;
+    if (ids.length < 2) { toast(t('hoc_need2'), 'bad'); return false; }
+    if (!name || M.constructs.some(c => c.name === name)) { toast(t('name_taken'), 'bad'); return false; }
+    const low = ids.map(id => editor.byId(id)), inds = [];
+    low.forEach(c => c.indicators.forEach(n => { if (!inds.includes(n)) inds.push(n); }));
+    editor.snapshot();
+    const x = Math.min(...low.map(c => c.x)) - 230, y = Math.round(low.reduce((a, c) => a + c.y, 0) / low.length);
+    const h = { id: window.YPEditor.newId('c'), name, mode: type === 'rf' ? 'B' : 'A', indicators: inds, x, y, side: 'left', hideInd: true };
+    M.constructs.push(h);
+    low.forEach(c => { const [from, to] = type === 'rf' ? [c.id, h.id] : [h.id, c.id]; if (!M.paths.some(p => p.from === from && p.to === to)) M.paths.push({ id: window.YPEditor.newId('p'), from, to }); });
+    editor.sel = { type: 'construct', id: h.id }; editor.changed(); renderProps();
+    toast(t('hoc_done'), 'good'); return true;
   }
   function addQuadratic(pth) {
     if (editor.model.interactions.some(i => i.x === pth.from && i.m === pth.from && i.y === pth.to)) return;
@@ -785,7 +839,7 @@
   }
   const sec = (group, id, title, html) => ({ group, id, title, html });
   // structural signature: ignores positions so moving a node does not invalidate results
-  const sig = m => JSON.stringify([m.constructs.map(c => [c.id, c.name, c.mode, c.indicators]), m.paths.map(p => [p.from, p.to]), (m.interactions || []).map(i => [i.id, i.x, i.m, i.y])]);
+  const sig = m => JSON.stringify([m.constructs.map(c => [c.id, c.name, c.mode, c.indicators]), m.paths.map(p => [p.from, p.to]), (m.interactions || []).map(i => [i.id, i.x, i.m, i.y]), (m.ecov || []).map(e => [e.a, e.b])]);
 
   function matrixTable(rowNames, colNames, M, opt) {
     opt = opt || {};
@@ -1008,7 +1062,7 @@
       sec('g_final', 'cb_eff', t('total_effects'), () => card(t('total_effects') + ' (' + t('std_estimate') + ')', table([t('relationship'), t('direct'), t('indirect_total'), t('total')], r.effects.map(e => [e.from + ' → ' + e.to, f(e.direct), f(e.indirect), f(e.total)]), { title: 'cbsem_effects', bounded: true }), { doc: 'effects' })),
       sec('g_quality', 'cb_rel', t('reliability'), () => card(t('reliability'), table([t('construct'), 'CR', 'AVE', '√AVE'], r.reliability.map(x => [x.construct, cell(f(x.cr), x.cr >= 0.7 ? 'good' : 'warn', x.cr), cell(f(x.ave), x.ave >= 0.5 ? 'good' : 'bad', x.ave), f(Math.sqrt(x.ave))]), { title: 'cbsem_reliability' }) +
         matrixTable(N, N, r.lvcorr.map((row, i) => row.map((v, j) => (i === j ? Math.sqrt(r.reliability[i].ave) : v))), { skip: (i, j) => j > i, cls: (v, i, j) => i === j ? 'diag' : (Math.abs(v) > Math.min(Math.sqrt(r.reliability[i].ave), Math.sqrt(r.reliability[j].ave)) ? 'bad' : ''), title: 'cbsem_fornell', caption: t('fornell'), bounded: true }), { note: t('cb_rel_note'), doc: 'ave' })),
-      sec('g_data', 'cb_var', t('cb_variances'), () => card(t('cb_variances'), table(['', t('type'), t('estimate'), 'SE', 'z', 'p', t('std_estimate')], r.covs.map(c => [c.a === c.b ? c.a : c.a + ' ↔ ' + c.b, t('cbk_' + c.kind), cell(f(c.est), c.kind !== 'cov' && c.est < 0 ? 'bad' : '', c.est), f(c.se), f(c.z), pcell(c.p), f(c.std)]).concat(r.resid.map(x => [x.indicator, t('cbk_error'), cell(f(x.est), x.est < 0 ? 'bad' : '', x.est), f(x.se), f(x.z), pcell(x.p), f(x.std)])), { title: 'cbsem_variances' }))),
+      sec('g_data', 'cb_var', t('cb_variances'), () => card(t('cb_variances'), table(['', t('type'), t('estimate'), 'SE', 'z', 'p', t('std_estimate')], r.covs.map(c => [c.a === c.b ? c.a : c.a + ' ↔ ' + c.b, t('cbk_' + c.kind), cell(f(c.est), c.kind !== 'cov' && c.est < 0 ? 'bad' : '', c.est), f(c.se), f(c.z), pcell(c.p), f(c.std)]).concat(r.resid.map(x => [x.indicator, t('cbk_error'), cell(f(x.est), x.est < 0 ? 'bad' : '', x.est), f(x.se), f(x.z), pcell(x.p), f(x.std)])).concat((r.ecovs || []).map(x => [x.a + ' ↔ ' + x.b, t('cbk_ecov'), f(x.est), f(x.se), f(x.z), pcell(x.p), f(x.std)])), { title: 'cbsem_variances' }))),
       sec('g_quality', 'cb_mi', t('cb_mi'), () => card(t('cb_mi'), table([t('parameter'), t('type'), 'MI', 'p', 'EPC', t('std_epc')], (r.mi || []).filter(x => x.mi >= 3.84).slice(0, 40).map(x => [x.label, t('mi_' + x.type), cell(f(x.mi, 2), x.mi >= 10 ? 'warn' : '', x.mi), fp(x.p), f(x.epc), f(x.sepc)]), { title: 'cbsem_mi' }), { note: t('cb_mi_note'), doc: 'cbmi' })),
       sec('g_data', 'cb_res', t('cb_residuals'), () => card(t('cb_residuals'), chart(C.heatmap(r.indicators, r.indicators, r.resCorr, { lower: true, hideDiag: true, min: -0.2, max: 0.2, title: t('cb_residuals') }), 'residuals'), { note: t('cb_res_note') }))
     ];
@@ -1796,6 +1850,7 @@
     tool: tl => $$('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === tl)),
     warn: k => toast(t(k), 'bad'),
     moderated: () => toast(t('mod_added'), 'good'),
+    editNote: id => { editor.select({ type: 'note', id }); focusNote(); },
     context: (s, x, y, pt) => openCtx(s, x, y, pt),
     rename: id => { const c = editor.byId(id); setTimeout(() => { const i = $('#p_name'); if (i) { i.focus(); i.select(); } }, 30); return c; },
     created: () => setTimeout(() => { const i = $('#p_name'); if (i) { i.focus(); i.select(); } }, 30)
@@ -1880,13 +1935,15 @@
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCtx(); });
     window.addEventListener('blur', closeCtx);
     $('#mdcancel').addEventListener('click', () => $('#moddlg').close());
+    $('#hoccancel').addEventListener('click', () => $('#hocdlg').close());
+    $('#hocdlg').addEventListener('submit', e => { e.preventDefault(); if (createHOC()) $('#hocdlg').close(); });
     $('#moddlg').addEventListener('submit', e => {
       e.preventDefault();
       const err = editor.addModeration($('#md_y').value, $('#md_x').value, $('#md_w').value);
       if (err) { toast(t(err), 'bad'); return; }
       $('#moddlg').close(); toast(t('mod_added'), 'good');
     });
-    [['#ov_lv', 'lv'], ['#ov_inner', 'inner'], ['#ov_outer', 'outer'], ['#ov_err', 'err']].forEach(([q, k]) => $(q).addEventListener('change', e => { S.ov[k] = e.target.value; prefs(true); if (OVK.includes(S.current)) applyOverlay(S.current); }));
+    [['#ov_lv', 'lv'], ['#ov_inner', 'inner'], ['#ov_outer', 'outer'], ['#ov_err', 'err'], ['#ov_corr', 'corr'], ['#ov_est', 'est']].forEach(([q, k]) => $(q).addEventListener('change', e => { S.ov[k] = e.target.value; prefs(true); if (OVK.includes(S.current)) applyOverlay(S.current); }));
     $('#ov_hl').addEventListener('change', e => { S.ov.hl = e.target.checked; prefs(true); if (OVK.includes(S.current)) applyOverlay(S.current); });
     $('#csvfile').addEventListener('change', e => {
       const fl = e.target.files[0]; if (!fl) return; e.target.value = '';

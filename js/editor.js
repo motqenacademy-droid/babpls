@@ -19,6 +19,7 @@
   P.setModel = function (m) {
     this.model = m || { constructs: [], paths: [], interactions: [] };
     this.model.interactions = this.model.interactions || [];
+    this.model.ecov = this.model.ecov || []; this.model.notes = this.model.notes || [];
     this.model.style = this.model.style || { global: {}, el: {} };
     this.model.paths.forEach(p => { if (!p.id) p.id = newId('p'); });
     this.model.constructs.forEach((c, i) => { if (c.x === undefined) { c.x = 160 + (i % 4) * 230; c.y = 120 + Math.floor(i / 4) * 180; } c.side = c.side || 'left'; });
@@ -28,7 +29,7 @@
   P.undo = function () { if (!this.history.length) return; this.future.push(JSON.stringify(this.model)); this.model = JSON.parse(this.history.pop()); this.sel = null; this.changed(); };
   P.redo = function () { if (!this.future.length) return; this.history.push(JSON.stringify(this.model)); this.model = JSON.parse(this.future.pop()); this.sel = null; this.changed(); };
   P.changed = function () { this.overlay = null; this._lastOverlay = null; this.render(); if (this.hooks.change) this.hooks.change(); };
-  P.setTool = function (t) { this.tool = t; this.pending = null; this.svg.dataset.tool = t; this.render(); if (this.hooks.tool) this.hooks.tool(t); };
+  P.setTool = function (t) { this.tool = t; this.pending = null; this.pendingInd = null; this.svg.dataset.tool = t; this.render(); if (this.hooks.tool) this.hooks.tool(t); };
   P.select = function (s) { this.sel = s; this.render(); if (this.hooks.select) this.hooks.select(s); };
   P.byId = function (id) { return this.model.constructs.find(c => c.id === id) || this.model.interactions.find(i => i.id === id); };
 
@@ -79,6 +80,19 @@
     }
     this.render();
   };
+  // Error covariance between two indicators (CB-SEM; drawn as a curved double-headed arrow).
+  P.addEcov = function (a, b) {
+    const m = this.model; m.ecov = m.ecov || [];
+    if (!a || !b || a === b || m.ecov.some(e => (e.a === a && e.b === b) || (e.a === b && e.b === a))) return false;
+    this.snapshot(); m.ecov.push({ id: newId('e'), a, b }); this.changed(); return true;
+  };
+  P.cleanEcov = function () { const m = this.model, has = n => m.constructs.some(c => c.indicators.includes(n)); m.ecov = (m.ecov || []).filter(e => has(e.a) && has(e.b)); };
+  P.addNote = function (x, y, text) { this.snapshot(); const n = { id: newId('n'), x, y, text: text || '' }; (this.model.notes = this.model.notes || []).push(n); this.sel = { type: 'note', id: n.id }; this.changed(); if (this.hooks.select) this.hooks.select(this.sel); return n; };
+  // Indicator box of a variable as drawn (first construct that shows it).
+  P.indBox = function (name) {
+    for (const c of this.model.constructs) { if (c.hideInd) continue; const q = c.indicators.indexOf(name); if (q >= 0) return Object.assign({ c }, this.indPos(c)[q]); }
+    return null;
+  };
   P.assign = function (cid, names) {
     const c = this.byId(cid); if (!c || !c.indicators) return;
     const add = names.filter(n => !c.indicators.includes(n)); if (!add.length) return;
@@ -97,6 +111,9 @@
       if (p) m.interactions = m.interactions.filter(i => !(i.x === p.from && i.y === p.to));
     } else if (s.type === 'inter') m.interactions = m.interactions.filter(i => i.id !== s.id);
     else if (s.type === 'indicator') { const c = this.byId(s.cid); if (c) c.indicators = c.indicators.filter(n => n !== s.name); }
+    else if (s.type === 'ecov') m.ecov = (m.ecov || []).filter(e => e.id !== s.id);
+    else if (s.type === 'note') m.notes = (m.notes || []).filter(n => n.id !== s.id);
+    this.cleanEcov();
     if (m.style && m.style.el && s.id) delete m.style.el[s.id];
     this.sel = null; this.changed(); if (this.hooks.select) this.hooks.select(null);
   };
@@ -215,6 +232,7 @@
       const e = this.elStyle(c.id), d = this.dims(c);
       const oc = e.outerColor || g.outerColor, ow = g.outerW;
       const iFill = e.indFill || g.indFill, iStroke = e.indStroke || g.indStroke, iText = e.indText || g.indText, iFont = g.indFont, ishape = g.indShape;
+      if (c.hideInd) return;
       this.indPos(c).forEach((p, q) => {
         const isSel = sel && sel.type === 'indicator' && sel.cid === c.id && sel.name === p.name;
         const a = shapeEdge(d.shape, c.x, c.y, p.x, p.y, d.rx, d.ry), b = rectEdge(p.x, p.y, c.x, c.y, p.w, p.h);
@@ -230,7 +248,8 @@
           const ex = p.x + ux * (p.w / 2 + er + 10), ey = p.y + uy * (p.h / 2 + er + 10);
           body += `<line class="errline" x1="${ex - ux * er}" y1="${ey - uy * er}" x2="${p.x + ux * p.w / 2}" y2="${p.y + uy * p.h / 2}" marker-end="url(#${marker(oc)})"${styleAttr({ stroke: oc })}/><g class="err"><circle cx="${ex}" cy="${ey}" r="${er}"/><text x="${ex}" y="${ey + 3}" text-anchor="middle">${esc(ev)}</text></g>`;
         }
-        body += `<g class="ind${isSel ? ' sel' : ''}" data-cid="${c.id}" data-name="${esc(p.name)}">${shapeSVG(ishape === 'rounded' ? 'rounded' : 'rect', p.x, p.y, p.w / 2, p.h / 2, styleAttr({ fill: iFill, stroke: isSel ? '' : iStroke }))}<text x="${p.x}" y="${p.y + iFont / 3}" text-anchor="middle"${styleAttr({ fill: iText, 'font-size': iFont + 'px' })}>${esc(fit(p.name, p.w - 4, iFont))}</text><title>${esc(p.name)}</title></g>`;
+        const pendI = this.pendingInd === p.name;
+        body += `<g class="ind${isSel ? ' sel' : ''}${pendI ? ' pend' : ''}" data-cid="${c.id}" data-name="${esc(p.name)}">${shapeSVG(ishape === 'rounded' ? 'rounded' : 'rect', p.x, p.y, p.w / 2, p.h / 2, styleAttr({ fill: iFill, stroke: isSel ? '' : iStroke }))}<text x="${p.x}" y="${p.y + iFont / 3}" text-anchor="middle"${styleAttr({ fill: iText, 'font-size': iFont + 'px' })}>${esc(fit(p.name, p.w - 4, iFont))}</text><title>${esc(p.name)}</title></g>`;
       });
     });
     // inner paths
@@ -268,6 +287,38 @@
       if (o && o.paths && o.paths[it.id + '>' + it.y] !== undefined) body += label((e1[0] + e2[0]) / 2, (e1[1] + e2[1]) / 2, o.paths[it.id + '>' + it.y]);
       body += `<g class="inter${isSel ? ' sel' : ''}" data-iid="${it.id}"><ellipse cx="${it.px}" cy="${it.py}" rx="${irx}" ry="${iry}"${styleAttr({ fill: g.interFill, stroke: isSel ? '' : ist })}/><text x="${it.px}" y="${it.py + 4}" text-anchor="middle"${styleAttr({ fill: g.lvText, 'font-size': (g.lvFont - 1) + 'px' })}>${esc(fit(it.name, 2 * irx - 8, g.lvFont - 1))}</text><title>${esc(it.name)}</title></g>`;
     });
+    // error covariances: curved double-headed arrows on the outer side of the indicators
+    const curve = (x1, y1, x2, y2, ox, oy) => { const mx = (x1 + x2) / 2 + ox, my = (y1 + y2) / 2 + oy; return { d: `M${x1},${y1} Q${mx},${my} ${x2},${y2}`, lx: (x1 + 2 * mx + x2) / 4, ly: (y1 + 2 * my + y2) / 4 }; };
+    (m.ecov || []).forEach(e => {
+      const A = this.indBox(e.a), B = this.indBox(e.b); if (!A || !B) return;
+      const side = A.c.side || 'left', ux = side === 'left' ? -1 : side === 'right' ? 1 : 0, uy = ux ? 0 : (side === 'top' ? -1 : 1);
+      const gap = o && o.err ? 2 * 13 + 12 : 0;
+      const x1 = A.x + ux * (A.w / 2 + gap), y1 = A.y + uy * (A.h / 2 + gap), x2 = B.x + ux * (B.w / 2 + gap), y2 = B.y + uy * (B.h / 2 + gap);
+      const bend = 22 + Math.hypot(x2 - x1, y2 - y1) * 0.22, cv = curve(x1, y1, x2, y2, ux * bend, uy * bend);
+      const isSel = sel && sel.type === 'ecov' && sel.id === e.id, col = isSel ? 'var(--accent)' : 'var(--c2)', mk2 = marker(col);
+      const lab = o && o.ecov && o.ecov[e.id];
+      body += `<g class="ecov${isSel ? ' sel' : ''}" data-eid="${e.id}"><path class="hit" d="${cv.d}"/><path class="ecurve" d="${cv.d}" marker-start="url(#${mk2})" marker-end="url(#${mk2})" style="stroke:${col}"/><title>${esc(e.a)} ↔ ${esc(e.b)}</title>${lab ? label(cv.lx, cv.ly, lab) : ''}</g>`;
+    });
+    // CB-SEM factor correlations (exogenous constructs)
+    if (o && o.fcorr) o.fcorr.forEach(fc => {
+      const a = this.byId(fc.a), b = this.byId(fc.b); if (!a || !b) return;
+      const da = this.dims(a), db3 = this.dims(b), dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L, bend = 40 + L * 0.18;
+      const s1 = shapeEdge(da.shape, a.x, a.y, a.x + nx * bend + dx * 0.3, a.y + ny * bend + dy * 0.3, da.rx + 2, da.ry + 2), s2 = shapeEdge(db3.shape, b.x, b.y, b.x + nx * bend - dx * 0.3, b.y + ny * bend - dy * 0.3, db3.rx + 2, db3.ry + 2);
+      const cv = curve(s1[0], s1[1], s2[0], s2[1], nx * bend, ny * bend), mk2 = marker('var(--c4)');
+      body += `<g class="fcorr"><path class="ecurve" d="${cv.d}" marker-start="url(#${mk2})" marker-end="url(#${mk2})" style="stroke:var(--c4)"/>${fc.txt ? label(cv.lx, cv.ly, fc.txt) : ''}</g>`;
+    });
+    // CB-SEM disturbances (structural error terms of endogenous constructs)
+    if (o && o.dist) m.constructs.forEach(c => {
+      const v = o.dist[c.id]; if (v === undefined || v === '') return;
+      const d = this.dims(c), up = c.side === 'bottom' && !c.hideInd, er = 14, ey = up ? c.y - d.ry - 70 : c.y + d.ry + 70;
+      body += `<line class="errline" x1="${c.x}" y1="${up ? ey + er : ey - er}" x2="${c.x}" y2="${up ? c.y - d.ry - 2 : c.y + d.ry + 2}" marker-end="url(#${marker(g.outerColor)})"${styleAttr({ stroke: g.outerColor })}/><g class="err dist"><circle cx="${c.x}" cy="${ey}" r="${er}"/><text x="${c.x}" y="${ey + 3}" text-anchor="middle">${esc(v)}</text></g>`;
+    });
+    // notes
+    (m.notes || []).forEach(nt => {
+      const lines = []; String(nt.text || '…').split('\n').forEach(ln => { let r = ln; while (r.length > 34) { let k = r.lastIndexOf(' ', 34); if (k < 10) k = 34; lines.push(r.slice(0, k)); r = r.slice(k).trimStart(); } lines.push(r); });
+      const w = Math.max(60, Math.min(260, Math.max(...lines.map(l => l.length)) * 6.4 + 16)), h = lines.length * 15 + 12, isSel = sel && sel.type === 'note' && sel.id === nt.id;
+      body += `<g class="note${isSel ? ' sel' : ''}" data-nid="${nt.id}"><rect x="${nt.x - w / 2}" y="${nt.y - h / 2}" width="${w}" height="${h}" rx="4"/>${lines.map((l, i) => `<text x="${nt.x - w / 2 + 8}" y="${nt.y - h / 2 + 18 + i * 15}">${esc(l)}</text>`).join('')}</g>`;
+    });
     // constructs
     m.constructs.forEach(c => {
       const e = this.elStyle(c.id), d = this.dims(c);
@@ -277,13 +328,14 @@
       body += `<g class="lv${isSel ? ' sel' : ''}${pend ? ' pend' : ''}${c.indicators.length ? '' : ' empty'}" data-id="${c.id}">` +
         shapeSVG(d.shape, c.x, c.y, d.rx, d.ry, styleAttr({ fill: e.lvFill || g.lvFill, stroke: isSel || pend ? '' : (e.lvStroke || g.lvStroke), 'stroke-width': isSel || pend ? '' : g.lvStrokeW }));
       if (d.circle) {
-        const below = c.side !== 'bottom' || !c.indicators.length;
+        const below = c.side !== 'bottom' || !c.indicators.length || c.hideInd;
         body += `<text class="lvname out" x="${c.x}" y="${below ? c.y + d.ry + font + 4 : c.y - d.ry - 7}" text-anchor="middle"${styleAttr({ 'font-size': font + 'px', 'font-weight': bold ? 600 : 400 })}>${esc(fit(c.name, 2 * d.rx + 70, font))}</text>`;
         if (r2) body += `<text class="r2" x="${c.x}" y="${c.y + font * 0.38}" text-anchor="middle"${styleAttr({ fill: txt, 'font-size': (g.labelFont + 1) + 'px', 'font-weight': 600 })}>${esc(String(r2).replace(/^[^0-9−-]+/, ''))}</text>`;
       } else {
         body += `<text class="lvname" x="${c.x}" y="${c.y + (r2 ? -font * 0.15 : font * 0.35)}" text-anchor="middle"${styleAttr({ fill: txt, 'font-size': font + 'px', 'font-weight': bold ? 600 : 400 })}>${esc(fit(c.name, 2 * d.rx - 10, font))}</text>`;
         if (r2) body += `<text class="r2" x="${c.x}" y="${c.y + font * 1.15}" text-anchor="middle"${styleAttr({ fill: txt, 'font-size': (g.labelFont) + 'px' })}>${esc(r2)}</text>`;
       }
+      if (c.hideInd && c.indicators.length) body += `<text class="hidecount" x="${c.x - d.rx * 0.85}" y="${c.y - d.ry * 0.62}" text-anchor="middle"${styleAttr({ fill: d.circle ? "var(--ink)" : txt })}>+${c.indicators.length}</text>`;
       if (c.mode === 'B') body += `<text class="modeb" x="${c.x + d.rx * 0.85}" y="${c.y - d.ry * 0.62}" text-anchor="middle">B</text>`;
       body += `<title>${esc(c.name)}</title></g>`;
     });
@@ -301,7 +353,8 @@
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     const take = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
     const gs = this.style();
-    this.model.constructs.forEach(c => { const d = this.dims(c); take(c.x - d.rx, c.y - d.ry); take(c.x + d.rx, c.y + d.ry + (d.circle ? 22 : 0)); if (this.overlay && this.overlay.err) this.indPos(c).forEach(p => { take(p.x - p.w / 2 - 40, p.y - p.h / 2 - 40); take(p.x + p.w / 2 + 40, p.y + p.h / 2 + 40); }); this.indPos(c).forEach(p => { take(p.x - p.w / 2, p.y - p.h / 2); take(p.x + p.w / 2, p.y + p.h / 2); }); });
+    this.model.constructs.forEach(c => { const d = this.dims(c); take(c.x - d.rx, c.y - d.ry); take(c.x + d.rx, c.y + d.ry + (d.circle ? 22 : 0)); if (this.overlay && this.overlay.err && !c.hideInd) this.indPos(c).forEach(p => { take(p.x - p.w / 2 - 40, p.y - p.h / 2 - 40); take(p.x + p.w / 2 + 40, p.y + p.h / 2 + 40); }); if (!c.hideInd) this.indPos(c).forEach(p => { take(p.x - p.w / 2, p.y - p.h / 2); take(p.x + p.w / 2, p.y + p.h / 2); }); });
+    (this.model.notes || []).forEach(n => { take(n.x - 110, n.y - 30); take(n.x + 110, n.y + 30); });
     this.model.interactions.forEach(i => { if (gs.modStyle === 'node' || i.x === i.m) { take(i.px - 60, i.py - 30); take(i.px + 60, i.py + 30); } });
     const pad = 30, k = Math.min(1.4, Math.min((r.width - 2 * pad) / (x1 - x0), (r.height - 2 * pad) / (y1 - y0)));
     this.view = { k, x: (r.width - (x1 - x0) * k) / 2 - x0 * k, y: (r.height - (y1 - y0) * k) / 2 - y0 * k };
@@ -325,13 +378,16 @@
     const svg = this.svg; let drag = null;
     svg.addEventListener('pointerdown', ev => {
       if (ev.button !== 0) return;
-      const pt = this.toModel(ev), g = ev.target.closest('g.lv, g.path, g.inter, g.ind');
+      const pt = this.toModel(ev), g = ev.target.closest('g.lv, g.path, g.inter, g.ind, g.ecov, g.note');
       const lv = g && g.classList.contains('lv') ? g.dataset.id : null;
       const pid = g && g.classList.contains('path') ? g.dataset.pid : null;
       const iid = g && g.classList.contains('inter') ? g.dataset.iid : null;
       const ind = g && g.classList.contains('ind') ? g : null;
+      const eid = g && g.classList.contains('ecov') ? g.dataset.eid : null, nid = g && g.classList.contains('note') ? g.dataset.nid : null;
       if (this.tool === 'construct' && !lv) { const c = this.addConstruct(pt.x, pt.y); this.setTool('select'); if (this.hooks.created) this.hooks.created(c); return; }
       if (this.tool === 'path') {
+        if (this.pendingInd) { if (ind && ind.dataset.name !== this.pendingInd) { if (!this.addEcov(this.pendingInd, ind.dataset.name) && this.hooks.warn) this.hooks.warn('ecov_exists'); } this.pendingInd = null; this.render(); return; }
+        if (ind && !this.pending) { this.pendingInd = ind.dataset.name; drag = { kind: 'link', fromInd: ind.dataset.name, sx: ev.clientX, sy: ev.clientY, moved: false }; svg.setPointerCapture(ev.pointerId); this.render(); return; }
         if (this.pending && (lv || pid)) { this.link(this.pending, g); return; }
         if (!lv) { this.pending = null; this.render(); return; }
         this.pending = lv; drag = { kind: 'link', from: lv, sx: ev.clientX, sy: ev.clientY, moved: false };
@@ -340,6 +396,8 @@
       if (lv) { this.select({ type: 'construct', id: lv }); const c = this.byId(lv); drag = { kind: 'node', c, dx: pt.x - c.x, dy: pt.y - c.y, moved: false }; }
       else if (iid) { this.select({ type: 'inter', id: iid }); const it = this.byId(iid); if (!g.classList.contains('modl')) drag = { kind: 'inter', it, dx: pt.x - it.px, dy: pt.y - it.py, moved: false }; }
       else if (pid) this.select({ type: 'path', id: pid });
+      else if (eid) this.select({ type: 'ecov', id: eid });
+      else if (nid) { this.select({ type: 'note', id: nid }); const n = this.model.notes.find(x => x.id === nid); drag = { kind: 'note', n, dx: pt.x - n.x, dy: pt.y - n.y, moved: false }; }
       else if (ind) this.select({ type: 'indicator', cid: ind.dataset.cid, name: ind.dataset.name });
       else { this.select(null); drag = { kind: 'pan', sx: ev.clientX, sy: ev.clientY, vx: this.view.x, vy: this.view.y }; }
       if (drag) svg.setPointerCapture(ev.pointerId);
@@ -348,15 +406,16 @@
       if (!drag) return;
       if (drag.kind === 'link') {
         if (!drag.moved && Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) < 6) return;
-        drag.moved = true; const pt = this.toModel(ev), c = this.byId(drag.from);
-        const over = document.elementFromPoint(ev.clientX, ev.clientY), tg = over && svg.contains(over) && over.closest('g.lv, g.path');
-        this.ghost = { x1: c.x, y1: c.y, x2: pt.x, y2: pt.y, mod: !!(tg && tg.classList.contains('path')) };
+        drag.moved = true; const pt = this.toModel(ev), c = drag.fromInd ? this.indBox(drag.fromInd) : this.byId(drag.from);
+        const over = document.elementFromPoint(ev.clientX, ev.clientY), tg = over && svg.contains(over) && over.closest(drag.fromInd ? 'g.ind' : 'g.lv, g.path');
+        this.ghost = { x1: c.x, y1: c.y, x2: pt.x, y2: pt.y, mod: !!(tg && (tg.classList.contains('path') || drag.fromInd)) };
         this.render(); return;
       }
       if (drag.kind === 'pan') { this.view.x = drag.vx + ev.clientX - drag.sx; this.view.y = drag.vy + ev.clientY - drag.sy; this.render(); return; }
       const pt = this.toModel(ev);
       if (!drag.moved) { this.snapshot(); drag.moved = true; }
       if (drag.kind === 'node') { drag.c.x = Math.round(pt.x - drag.dx); drag.c.y = Math.round(pt.y - drag.dy); }
+      else if (drag.kind === 'note') { drag.n.x = Math.round(pt.x - drag.dx); drag.n.y = Math.round(pt.y - drag.dy); }
       else { drag.it.px = Math.round(pt.x - drag.dx); drag.it.py = Math.round(pt.y - drag.dy); }
       this.render();
     });
@@ -365,6 +424,7 @@
         const d = drag; drag = null; this.ghost = null;
         if (!d.moved) { this.render(); return; } // a click: wait for the second click on the target
         const over = ev && ev.clientX !== undefined ? document.elementFromPoint(ev.clientX, ev.clientY) : null;
+        if (d.fromInd) { const ti = over && svg.contains(over) && over.closest('g.ind'); this.pendingInd = null; if (ti && ti.dataset.name !== d.fromInd) { if (!this.addEcov(d.fromInd, ti.dataset.name) && this.hooks.warn) this.hooks.warn('ecov_exists'); } else this.render(); return; }
         const tg = over && svg.contains(over) && over.closest('g.lv, g.path');
         if (tg) this.link(d.from, tg); else { this.pending = null; this.render(); }
         return;
@@ -374,17 +434,20 @@
     svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
     svg.addEventListener('contextmenu', ev => {
       ev.preventDefault();
-      const g = ev.target.closest('g.lv, g.path, g.inter, g.ind'), pt = this.toModel(ev);
+      const g = ev.target.closest('g.lv, g.path, g.inter, g.ind, g.ecov, g.note'), pt = this.toModel(ev);
       let s = null;
       if (g && g.classList.contains('lv')) s = { type: 'construct', id: g.dataset.id };
       else if (g && g.classList.contains('path')) s = { type: 'path', id: g.dataset.pid };
       else if (g && g.classList.contains('inter')) s = { type: 'inter', id: g.dataset.iid };
       else if (g && g.classList.contains('ind')) s = { type: 'indicator', cid: g.dataset.cid, name: g.dataset.name };
-      this.pending = null; this.select(s);
+      else if (g && g.classList.contains('ecov')) s = { type: 'ecov', id: g.dataset.eid };
+      else if (g && g.classList.contains('note')) s = { type: 'note', id: g.dataset.nid };
+      this.pending = null; this.pendingInd = null; this.select(s);
       if (this.hooks.context) this.hooks.context(s, ev.clientX, ev.clientY, pt);
     });
     svg.addEventListener('dblclick', ev => {
       const g = ev.target.closest('g.lv'); if (g && this.hooks.rename) this.hooks.rename(g.dataset.id);
+      const gn = ev.target.closest('g.note'); if (gn && this.hooks.editNote) this.hooks.editNote(gn.dataset.nid);
     });
     svg.addEventListener('wheel', ev => {
       if (!ev.ctrlKey && !ev.metaKey) return; ev.preventDefault();

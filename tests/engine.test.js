@@ -145,3 +145,35 @@ test('validation and CSV parsing', () => {
   assert.strictEqual(d2.kinds[2], 'cat');
   assert.deepStrictEqual(d2.labels[2], ['x', 'y']);
 });
+
+// Moderation calculation methods (SmartPLS 4): product indicator and orthogonalising. Reference: the same PLS-SEM
+// estimated on a data set to which the test itself adds the product indicators (and, for orthogonalising, their
+// residuals from a separately coded least-squares fit), with the interaction modelled as an ordinary construct.
+test('moderation: product-indicator and orthogonalising methods equal an explicit product-indicator construct', () => {
+  let s = 7; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; }, g = () => Math.sqrt(-2 * Math.log(rnd() || 1e-12)) * Math.cos(2 * Math.PI * rnd());
+  const n = 300, X = [], W = [], cols = {};
+  for (let t = 0; t < n; t++) { X.push(g()); W.push(g()); }
+  const ind = (nm, lv, l) => { cols[nm] = lv.map(v => l * v + Math.sqrt(1 - l * l) * g()); };
+  ind('x1', X, 0.8); ind('x2', X, 0.75); ind('x3', X, 0.7); ind('w1', W, 0.85); ind('w2', W, 0.8);
+  const Y = X.map((x, t) => 0.4 * x + 0.3 * W[t] + 0.25 * x * W[t] + 0.7 * g());
+  ind('y1', Y.map(v => v / 1.2), 0.85); ind('y2', Y.map(v => v / 1.2), 0.8);
+  const mk = c => ({ names: Object.keys(c), cols: Object.values(c).map(v => Float64Array.from(v)), kinds: Object.keys(c).map(() => 'num'), labels: Object.keys(c).map(() => null), n });
+  const model = { constructs: [{ id: 'X', name: 'X', indicators: ['x1', 'x2', 'x3'] }, { id: 'W', name: 'W', indicators: ['w1', 'w2'] }, { id: 'Y', name: 'Y', indicators: ['y1', 'y2'] }],
+    paths: [{ from: 'X', to: 'Y' }, { from: 'W', to: 'Y' }], interactions: [{ id: 'I', name: 'X x W', x: 'X', m: 'W', y: 'Y' }] };
+  const zs = v => { const m = v.reduce((a, b) => a + b, 0) / n, sd = Math.sqrt(v.reduce((a, b) => a + (b - m) * (b - m), 0) / (n - 1)); return v.map(x => (x - m) / sd); };
+  // least squares by modified Gram–Schmidt (independent of the engine's normal equations)
+  const resid = (y, D) => { const Q = []; [Array(n).fill(1)].concat(D).forEach(c => { let v = c.slice(); Q.forEach(q => { const r = v.reduce((a, b, t) => a + b * q[t], 0); v = v.map((x, t) => x - r * q[t]); }); const nr = Math.sqrt(v.reduce((a, b) => a + b * b, 0)); Q.push(v.map(x => x / nr)); }); let r = y.slice(); Q.forEach(q => { const c = r.reduce((a, b, t) => a + b * q[t], 0); r = r.map((x, t) => x - c * q[t]); }); return r; };
+  for (const method of ['product', 'orthogonal']) {
+    const aug = Object.assign({}, cols), names = [], D = ['x1', 'x2', 'x3', 'w1', 'w2'].map(k => zs(cols[k]));
+    ['x1', 'x2', 'x3'].forEach(a => ['w1', 'w2'].forEach(b => { const p = zs(cols[a]).map((v, t) => v * zs(cols[b])[t]); aug[a + '_' + b] = method === 'orthogonal' ? resid(p, D) : p; names.push(a + '_' + b); }));
+    const explicit = { constructs: model.constructs.concat([{ id: 'I', name: 'X x W', indicators: names }]), paths: model.paths.concat([{ from: 'I', to: 'Y' }]) };
+    const r = E.runPLS(mk(cols), model, { interMethod: method }), q = E.runPLS(mk(aug), explicit, {});
+    const j = r.constructs.indexOf('Y'), jq = q.constructs.indexOf('Y');
+    ['X', 'W', 'X x W'].forEach(c => close(r.paths[j][r.constructs.indexOf(c)], q.paths[jq][q.constructs.indexOf(c)], 1e-9, method + ' path ' + c));
+    close(r.r2[j], q.r2[jq], 1e-9, method + ' R²');
+    assert.deepStrictEqual(r.indicators[r.constructs.indexOf('X x W')], ['x1 * w1', 'x1 * w2', 'x2 * w1', 'x2 * w2', 'x3 * w1', 'x3 * w2']);
+  }
+  // the three methods agree on the sign and rough size of a true interaction (0.25 in the generating model)
+  const b = m => { const r = E.runPLS(mk(cols), model, { interMethod: m }); return r.paths[r.constructs.indexOf('Y')][r.constructs.indexOf('X x W')]; };
+  ['twostage', 'product', 'orthogonal'].forEach(m => assert.ok(b(m) > 0.1 && b(m) < 0.4, m + ' interaction ' + b(m)));
+});

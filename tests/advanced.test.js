@@ -191,3 +191,21 @@ test('regression bootstrap SEs agree with analytic SEs', () => {
   const g = E3.regression(ds, { y: 'sat_1', x: ['val_1', 'qual_1'], samples: 800, seed: 4 });
   g.terms.forEach(x => assert.ok(Math.abs(x.bootSE / x.se - 1) < 0.2, x.name));
 });
+
+// Error covariances drawn in the editor (model.ecov). Reference: the AMOS-style module (js/amos.js), whose ML solution
+// with error covariances is checked against an independent NumPy/SciPy implementation and semopy (tests/amos.test.js).
+// Both minimise the same ML discrepancy (AMOS from S with divisor N − 1), so F_min and every standardised estimate agree.
+test('CB-SEM error covariances match the AMOS-style module (standardised estimates, F_min) and the gradient is exact', () => {
+  const A = require('../js/amos.js');
+  const m = model(); m.ecov = [{ a: 'sat_1', b: 'sat_2' }, { a: 'expe_1', b: 'qual_1' }];
+  assert.ok(E.cbsem(ds, m, { missing: 'casewise' }, { gradCheck: true }).maxGradDiff < 1e-6);
+  const r = E.cbsem(ds, m, { missing: 'casewise' }), a = A.tasks.amos_sem(ds, model(), {}, { estimator: 'ML', syntax: 'sat_1 ~~ sat_2\nexpe_1 ~~ qual_1' });
+  assert.ok(r.fit.converged);
+  assert.strictEqual(r.fit.df, a.fit.def.df);
+  close(r.fit.chi2 / r.n, a.fit.def.cmin / a.n, 1e-6, 'F_min');
+  assert.strictEqual(r.ecovs.length, 2);
+  r.ecovs.forEach(e => { const x = a.covs.find(c => c.kind === 'ecov' && ((c.a === e.a && c.b === e.b) || (c.a === e.b && c.b === e.a))); close(e.std, x.corr, 1e-4, 'error correlation ' + e.a + '/' + e.b); close(e.z, x.cr, 2e-2 * Math.max(1, Math.abs(x.cr)), 'z ' + e.a); });
+  r.paths.forEach(p => { const x = a.weights.find(w => w.from === p.from && w.to === p.to); close(p.std, x.std, 1e-4, 'path ' + p.from + ' → ' + p.to); });
+  r.loadings.forEach(l => { const x = a.weights.find(w => w.from === l.construct && w.to === l.indicator); close(l.std, x.std, 1e-4, 'loading ' + l.indicator); });
+  assert.ok(!r.mi.some(x => x.type === 'ecov' && (x.label === 'sat_1 ~~ sat_2' || x.label === 'sat_2 ~~ sat_1')), 'a freed error covariance is not a modification index');
+});

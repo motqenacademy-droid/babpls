@@ -156,6 +156,17 @@ table.grid { border-collapse: collapse; width: max-content; min-width: 100%; fon
 #canvas .err text { font-size: 8px; fill: var(--ink); }
 #canvas .errline { stroke-width: 1; }
 #canvas .inter.modl { cursor: pointer; }
+#canvas .ecurve { fill: none; stroke-width: 1.3; }
+#canvas .ecov { cursor: pointer; }
+#canvas .ecov .hit { fill: none; stroke: transparent; stroke-width: 12; }
+#canvas .ecov.sel .ecurve { stroke-width: 2.4; }
+#canvas .fcorr { pointer-events: none; }
+#canvas .note rect { fill: #fff8c5; stroke: #d4b106; cursor: move; }
+#canvas .note text { font-size: 11px; fill: #3d3200; pointer-events: none; }
+#canvas .note.sel rect { stroke: var(--sel); stroke-width: 2; }
+#canvas .hidecount { font-size: 10px; font-weight: 700; fill: var(--lv-ink); }
+#canvas .ind.pend rect { stroke: var(--accent); stroke-width: 2.4; }
+.hoclist { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; max-height: 40vh; overflow: auto; }
 #canvas .ghost { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; pointer-events: none; }
 #canvas .ghost.mod { stroke: var(--c3); }
 #canvas .inter.modl .hit { stroke: transparent; stroke-width: 12; }

@@ -325,20 +325,29 @@
       for (let i = 0; i < v.length; i++) if (isNaN(v[i])) v[i] = m;
       return v;
     });
-    const spec = compileSpec(model, used);
+    const spec = compileSpec(model, used, opts.interMethod);
     const weights = wj >= 0 ? Float64Array.from(rows, r => ds.cols[wj][r]) : null;
     return { raw, names: used, rows, spec, model, weights };
   }
 
-  function compileSpec(model, used) {
+  // Interaction terms (SmartPLS 4 "calculation method"): 'twostage' (default; product of first-stage construct scores),
+  // 'product' (all pairwise products of the standardised indicators of X and W) or 'orthogonal' (those products
+  // residualised on every indicator of X and W; Little, Bovaird & Widaman, 2006; Henseler & Chin, 2010).
+  function compileSpec(model, used, method) {
+    method = method === 'product' || method === 'orthogonal' ? method : 'twostage';
     const cs = model.constructs, ids = cs.map(c => c.id);
     const lv = cs.map(c => ({ id: c.id, name: c.name, mode: c.mode === 'B' ? 'B' : 'A', idx: c.indicators.map(n => used.indexOf(n)), inter: null }));
     const inter = (model.interactions || []).map((it, q) => ({
       id: it.id, name: it.name || (cs[ids.indexOf(it.x)].name + ' x ' + cs[ids.indexOf(it.m)].name),
       x: ids.indexOf(it.x), m: ids.indexOf(it.m), y: ids.indexOf(it.y)
     }));
-    const J0 = lv.length;
-    inter.forEach((it, q) => lv.push({ id: it.id, name: it.name, mode: 'A', idx: [used.length + q], inter: it }));
+    const J0 = lv.length, extraNames = [];
+    inter.forEach(it => {
+      const idx = [];
+      if (method === 'twostage') { idx.push(used.length + extraNames.length); extraNames.push(it.name); }
+      else { it.pairs = []; lv[it.x].idx.forEach(a => lv[it.m].idx.forEach(b => { it.pairs.push([a, b]); idx.push(used.length + extraNames.length); extraNames.push(used[a] + ' * ' + used[b]); })); }
+      lv.push({ id: it.id, name: it.name, mode: 'A', idx, inter: it });
+    });
     const J = lv.length;
     const pred = Array.from({ length: J }, () => []), succ = Array.from({ length: J }, () => []);
     for (const p of model.paths) {
@@ -351,7 +360,7 @@
     base.succ = Array.from({ length: J0 }, () => []);
     base.pred.forEach((ps, j) => ps.forEach(i => base.succ[i].push(j)));
     base.order = topo(J0, base.pred);
-    return { lv, pred, succ, J, J0, inter, order, base: inter.length ? base : null };
+    return { lv, pred, succ, J, J0, inter, order, base: inter.length && method === 'twostage' ? base : null, method, extraNames, nInd: used.length };
   }
   function topo(J, pred) {
     const out = [], seen = new Array(J).fill(false);
@@ -489,6 +498,19 @@
     const sq = weights ? weightRoot(weights) : null;
     const stdz = v => (sq ? wstandardize(v, sq) : standardize(v));
     const Z = raw.map(stdz);
+    if (spec.inter.length && spec.method && spec.method !== 'twostage') {
+      const un = k => (sq ? Float64Array.from(Z[k], (v, t) => v / sq[t]) : Z[k]);
+      spec.inter.forEach(it => {
+        const D = spec.method === 'orthogonal' ? spec.lv[it.x].idx.concat(spec.lv[it.m].idx).filter((k, i, a) => a.indexOf(k) === i).map(un) : null;
+        it.pairs.forEach(([a, b]) => {
+          const xa = un(a), xb = un(b); let pr = Float64Array.from(xa, (v, t) => v * xb[t]);
+          if (D) pr = residualise(pr, D, sq);
+          Z.push(stdz(sq ? Float64Array.from(pr, (v, t) => v * sq[t]) : pr));
+        });
+      });
+      const f = fitCore(Z, spec, settings, init && init.full);
+      f.Z = Z; f.sq = sq; return f;
+    }
     if (spec.inter.length) {
       const s1 = fitCore(Z, spec.base, Object.assign({}, settings, { consistent: false }), init && init.base);
       spec.inter.forEach(it => {
@@ -501,6 +523,15 @@
     }
     const f = fitCore(Z, spec, settings, init && init.full);
     f.Z = Z; f.sq = sq; return f;
+  }
+  // OLS (weighted by sq² when sampling weights are used) residuals of y on an intercept and the columns of D.
+  function residualise(y, D, sq) {
+    const n = y.length, k = D.length + 1, x = (c, t) => (c === 0 ? 1 : D[c - 1][t]), w = t => (sq ? sq[t] * sq[t] : 1);
+    const XtX = zeros(k, k), Xty = new Array(k).fill(0);
+    for (let t = 0; t < n; t++) { const wt = w(t); for (let a = 0; a < k; a++) { const xa = x(a, t) * wt; Xty[a] += xa * y[t]; for (let b = a; b < k; b++) XtX[a][b] += xa * x(b, t); } }
+    for (let a = 0; a < k; a++) for (let b = 0; b < a; b++) XtX[a][b] = XtX[b][a];
+    const beta = solve(XtX, Xty);
+    return Float64Array.from(y, (v, t) => { let s = v; for (let a = 0; a < k; a++) s -= beta[a] * x(a, t); return s; });
   }
   function initFrom(fit) { return { full: fit.w, base: fit.stage1W }; }
 
@@ -642,7 +673,7 @@
     opts = opts || {};
     const S = {}, lv = spec.lv, nm = j => lv[j].name;
     const names = opts.indNames || [];
-    const indName = k => names[k] !== undefined ? names[k] : (lv.find(l => l.inter && l.idx[0] === k) || {}).name || ('x' + k);
+    const indName = k => names[k] !== undefined ? names[k] : (spec.extraNames && spec.extraNames[k - spec.nInd]) || ('x' + k);
     for (let j = 0; j < spec.J; j++) {
       spec.pred[j].forEach(i => { S['path|' + nm(i) + ' -> ' + nm(j)] = fit.B[j][i]; });
       if (spec.pred[j].length) { S['r2|' + nm(j)] = fit.r2[j]; S['r2adj|' + nm(j)] = fit.r2adj[j]; }
@@ -687,7 +718,7 @@
   function report(prep, fit, settings) {
     const spec = prep.spec, J = spec.J, lv = spec.lv;
     const names = lv.map(l => l.name);
-    const indNames = prep.names.concat(spec.inter.map(it => it.name));
+    const indNames = prep.names.concat(spec.extraNames);
     const allInd = [];
     lv.forEach(l => l.idx.forEach(k => { if (!allInd.includes(k)) allInd.push(k); }));
     const n1 = fit.n - 1;
@@ -738,7 +769,7 @@
     opts = Object.assign({ samples: 1000, seed: 1, alpha: 0.05, ci: 'percentile', test: 'two' }, opts || {});
     const prep = prepare(ds, model, settings);
     const fit0 = fitFull(prep.raw, prep.spec, settings, undefined, prep.weights);
-    const indNames = prep.names.concat(prep.spec.inter.map(it => it.name));
+    const indNames = prep.names.concat(prep.spec.extraNames);
     const orig = collectStats(fit0, prep.spec, { indNames });
     const keys = Object.keys(orig), K = keys.length;
     const B = opts.samples, n = prep.raw[0].length, rand = rng(opts.seed);
@@ -956,7 +987,7 @@
     const rowsOf = v => { const r = []; for (let i = 0; i < ds.cols[gcol].length; i++) if (ds.cols[gcol][i] === v) r.push(i); return r; };
     const results = [];
     const prepAll = prepare(ds, model, settings);
-    const indNames = prepAll.names.concat(prepAll.spec.inter.map(it => it.name));
+    const indNames = prepAll.names.concat(prepAll.spec.extraNames);
     for (const [g1, g2] of pairs) {
       const r1 = rowsOf(g1), r2 = rowsOf(g2);
       const p1 = prepare(ds, model, Object.assign({}, settings, { rows: r1 }));
