@@ -27,7 +27,7 @@
   const S = {
     name: 'Untitled', data: null, dataVer: 0, dataName: '', ds: null, desc: null,
     settings: Object.assign({}, E.DEFAULTS), results: {}, view: 'data', current: null, section: null,
-    selCols: [], lang: 'ar', theme: 'auto', showResults: true, ov: { lv: 'r2', inner: 'coef_p', outer: 'load', hl: false }, dataSel: null,
+    selCols: [], lang: 'ar', theme: 'auto', showResults: true, ov: { lv: 'r2', inner: 'coef_p', outer: 'load', err: 'var', hl: false }, dataSel: null,
     ap: { palette: 'theme', decimals: 2, uiFont: 'system', uiScale: 100 }, ts: tsPreset('apa'), help: 'start',
     models: [], cur: 0, history: [], fromMatrix: null, cmp: null
   };
@@ -587,7 +587,8 @@
   const OV_OPTS = {
     lv: ['r2', 'r2adj', 'ave', 'rhoc', 'alpha', 'none'],
     inner: ['coef_p', 'coef_t', 'coef', 'p', 't', 'f2', 'none'],
-    outer: ['load_p', 'load_t', 'load', 'p', 't', 'none']
+    outer: ['load_p', 'load_t', 'load', 'p', 't', 'none'],
+    err: ['var', 'std', 'none']
   };
   const ovNeedsBoot = () => /p|t/.test(S.ov.inner.replace('coef', '')) || /p|t/.test(S.ov.outer.replace('load', ''));
   function bootFor(kind, model) { // a bootstrap result for exactly this model, to add p/t values to PLS output
@@ -599,7 +600,7 @@
     const m = editor.model;
     if (sig(r.meta.model) !== sig(m)) { editor.overlay = null; editor._lastOverlay = null; editor.render(); renderResBar(); return; }
     const ids = m.constructs.map(c => c.id).concat(m.interactions.map(i => i.id));
-    const O = S.ov, ov = { paths: {}, r2: {}, outer: {}, look: {}, highlight: !!O.hl, kind, hasBoot: false };
+    const O = S.ov, ov = { paths: {}, r2: {}, outer: {}, err: null, look: {}, highlight: !!O.hl, kind, hasBoot: false };
     const pathTxt = (b, p, t, f2) => {
       const has = v => v !== undefined && isFinite(v);
       switch (O.inner) {
@@ -637,6 +638,8 @@
         const txt = lvTxt({ r2: rr ? rr.r2 : undefined, ave: rel.ave, rhoc: rel.cr }); if (txt) ov.r2[id(nm)] = txt;
       });
       m.constructs.forEach(c => { ov.outer[c.id] = c.indicators.map(ind => { const l = r.loadings.find(x => x.construct === c.name && x.indicator === ind); return l ? outTxt(l.std, l.p, l.z) : ''; }); });
+      // indicator error terms (SmartPLS 4 draws them as small circles beside the indicators)
+      if (O.err !== 'none') { ov.err = {}; m.constructs.forEach(c => { ov.err[c.id] = c.indicators.map(ind => { const e = (r.resid || []).find(x => x.indicator === ind); return e ? f(O.err === 'std' ? e.std : e.est) : f(0); }); }); }
     } else {
       const base = r.kind === 'bootstrap' ? r.base : r, boot = bootFor(kind, m), st = {};
       if (boot) { ov.hasBoot = true; boot.rows.forEach(x => { st[x.key] = x; }); }
@@ -666,7 +669,8 @@
     const ov = editor._lastOverlay; bar.hidden = !ov || !S.showResults;
     if (bar.hidden) return;
     const fill = (sel, key, list) => { sel.innerHTML = list.filter(v => !(ov.kind === 'cbsem' && ['r2adj', 'alpha', 'f2'].includes(v))).map(v => `<option value="${v}"${S.ov[key] === v ? ' selected' : ''}>${esc(t('ov_' + key + '_' + v))}</option>`).join(''); };
-    fill($('#ov_lv'), 'lv', OV_OPTS.lv); fill($('#ov_inner'), 'inner', OV_OPTS.inner); fill($('#ov_outer'), 'outer', OV_OPTS.outer);
+    fill($('#ov_lv'), 'lv', OV_OPTS.lv); fill($('#ov_inner'), 'inner', OV_OPTS.inner); fill($('#ov_outer'), 'outer', OV_OPTS.outer); fill($('#ov_err'), 'err', OV_OPTS.err);
+    $('#ov_errw').hidden = ov.kind !== 'cbsem';
     $('#ov_hl').checked = !!S.ov.hl;
     $('#ov_hint').innerHTML = !ov.hasBoot && (ovNeedsBoot() || S.ov.hl) ? `${esc(t('ov_boot_hint'))}<button type="button" data-act="runboot">${esc(t('an_bootstrap'))}</button>` : '';
   }
@@ -1533,7 +1537,7 @@
 
   function presetPreview(p) {
     const D = window.YPEditor.STYLE_DEFAULTS, st = Object.assign({}, D, p), v = k => st[k] || `var(${AUTO[k]})`;
-    const lv = st.lvShape === 'ellipse' ? `<ellipse cx="46" cy="22" rx="24" ry="14" style="fill:${v('lvFill')};stroke:${v('lvStroke')}"/>` : `<rect x="22" y="9" width="48" height="26" rx="${st.lvShape === 'rounded' ? 8 : 2}" style="fill:${v('lvFill')};stroke:${v('lvStroke')}"/>`;
+    const lv = st.lvShape === 'circle' ? `<circle cx="46" cy="22" r="15" style="fill:${v('lvFill')};stroke:${v('lvStroke')}"/>` : st.lvShape === 'ellipse' ? `<ellipse cx="46" cy="22" rx="24" ry="14" style="fill:${v('lvFill')};stroke:${v('lvStroke')}"/>` : `<rect x="22" y="9" width="48" height="26" rx="${st.lvShape === 'rounded' ? 8 : 2}" style="fill:${v('lvFill')};stroke:${v('lvStroke')}"/>`;
     return `<svg viewBox="0 0 120 44" width="120" height="44">${lv}<rect x="86" y="14" width="28" height="16" rx="${st.indShape === 'rounded' ? 5 : 1}" style="fill:${v('indFill')};stroke:${v('indStroke')}"/><line x1="70" y1="22" x2="85" y2="22" style="stroke:${v('pathColor')};stroke-width:1.5"/><rect x="2" y="14" width="10" height="16" style="fill:${v('indFill')};stroke:${v('indStroke')}"/><line x1="12" y1="22" x2="22" y2="22" style="stroke:${v('pathColor')};stroke-width:1.5"/><text x="46" y="25" text-anchor="middle" style="font-size:9px;fill:${v('lvText')};font-family:${FONTS[st.font]}">Aa</text></svg>`;
   }
   function styleBody() {
@@ -1547,7 +1551,7 @@
         <label>${t('st_decimals')}<select data-ts="dec">${[0, 1, 2, 3, 4].map(d => `<option value="${d}"${S.ts.dec === d ? ' selected' : ''}>${d}</option>`).join('')}</select></label>
       </fieldset>
       <fieldset><legend>${t('st_constructs')}</legend>
-        ${selField('g', 'lvShape', g.lvShape, t('st_shape'), ['ellipse', 'rect', 'rounded'])}
+        ${selField('g', 'lvShape', g.lvShape, t('st_shape'), ['circle', 'ellipse', 'rect', 'rounded'])}
         ${numField('g', 'lvW', g.lvW, t('st_width'), 60, 220, 2)}${numField('g', 'lvH', g.lvH, t('st_height'), 30, 120, 2)}
         ${colorField('g', 'lvFill', g.lvFill, t('st_fill'))}${colorField('g', 'lvStroke', g.lvStroke, t('st_border'))}${colorField('g', 'lvText', g.lvText, t('st_text'))}
         ${numField('g', 'lvFont', g.lvFont, t('st_font_size'), 8, 24, 0.5)}${numField('g', 'lvStrokeW', g.lvStrokeW, t('st_border_w'), 0, 5, 0.2)}
@@ -1563,6 +1567,7 @@
         ${colorField('g', 'pathColor', g.pathColor, t('st_path_color'))}${numField('g', 'pathW', g.pathW, t('st_path_w'), 0.5, 6, 0.1)}
         ${selField('g', 'pathStyle', g.pathStyle, t('st_line_style'), ['solid', 'dashed', 'dotted'])}
         ${colorField('g', 'outerColor', g.outerColor, t('st_outer_color'))}${numField('g', 'outerW', g.outerW, t('st_outer_w'), 0.5, 4, 0.1)}
+        ${selField('g', 'modStyle', g.modStyle, t('st_mod_style'), ['line', 'node'])}
         ${colorField('g', 'interFill', g.interFill, t('st_inter_fill'))}${colorField('g', 'interStroke', g.interStroke, t('st_inter_stroke'))}
       </fieldset>
       <fieldset><legend>${t('st_app')}</legend>
@@ -1702,7 +1707,7 @@
     const e = editor.model.style.el[sel.id] || {}, g = editor.style();
     if (sel.type === 'construct') return `<details class="elstyle"><summary>🎨 ${t('appearance')}</summary>
       ${colorField('el', 'lvFill', e.lvFill || '', t('st_fill'))}${colorField('el', 'lvStroke', e.lvStroke || '', t('st_border'))}${colorField('el', 'lvText', e.lvText || '', t('st_text'))}
-      ${selField('el', 'lvShape', e.lvShape || g.lvShape, t('st_shape'), ['ellipse', 'rect', 'rounded'])}
+      ${selField('el', 'lvShape', e.lvShape || g.lvShape, t('st_shape'), ['circle', 'ellipse', 'rect', 'rounded'])}
       ${numField('el', 'lvW', e.lvW || g.lvW, t('st_width'), 60, 220, 2)}${numField('el', 'lvFont', e.lvFont || g.lvFont, t('st_font_size'), 8, 24, 0.5)}
       ${colorField('el', 'indFill', e.indFill || '', t('st_ind_fill'))}${colorField('el', 'indStroke', e.indStroke || '', t('st_ind_border'))}${colorField('el', 'indText', e.indText || '', t('st_ind_text'))}
       ${colorField('el', 'outerColor', e.outerColor || '', t('st_outer_color'))}
@@ -1880,7 +1885,7 @@
       if (err) { toast(t(err), 'bad'); return; }
       $('#moddlg').close(); toast(t('mod_added'), 'good');
     });
-    [['#ov_lv', 'lv'], ['#ov_inner', 'inner'], ['#ov_outer', 'outer']].forEach(([q, k]) => $(q).addEventListener('change', e => { S.ov[k] = e.target.value; prefs(true); if (OVK.includes(S.current)) applyOverlay(S.current); }));
+    [['#ov_lv', 'lv'], ['#ov_inner', 'inner'], ['#ov_outer', 'outer'], ['#ov_err', 'err']].forEach(([q, k]) => $(q).addEventListener('change', e => { S.ov[k] = e.target.value; prefs(true); if (OVK.includes(S.current)) applyOverlay(S.current); }));
     $('#ov_hl').addEventListener('change', e => { S.ov.hl = e.target.checked; prefs(true); if (OVK.includes(S.current)) applyOverlay(S.current); });
     $('#csvfile').addEventListener('change', e => {
       const fl = e.target.files[0]; if (!fl) return; e.target.value = '';

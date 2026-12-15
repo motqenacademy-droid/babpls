@@ -115,11 +115,13 @@
   // ------------------------------------------------------------ appearance
   // Empty colour = follow the app theme (CSS variables), so light/dark mode keeps working.
   const STYLE_DEFAULTS = {
-    font: 'system', lvShape: 'ellipse', lvW: 108, lvH: 60, lvFill: '', lvStroke: '', lvText: '', lvFont: 12.5, lvBold: true, lvStrokeW: 1.6,
-    indShape: 'rect', indW: 70, indH: 22, indFill: '', indStroke: '', indText: '', indFont: 11,
+    font: 'system', lvShape: 'circle', lvW: 66, lvH: 66, lvFill: '#2f8cf0', lvStroke: '#2f8cf0', lvText: '#ffffff', lvFont: 12.5, lvBold: true, lvStrokeW: 1.6,
+    indShape: 'rect', indW: 70, indH: 22, indFill: '#fff36b', indStroke: '#e3d43c', indText: '#1f1f1f', indFont: 11,
     pathColor: '', pathW: 1.8, pathStyle: 'solid', outerColor: '', outerW: 1.1,
-    interFill: '', interStroke: '', labelFont: 11, showOuter: true, showR2: true
+    interFill: '', interStroke: '', labelFont: 11, showOuter: true, showR2: true, modStyle: 'line'
   };
+  // The look before 0.11.1 (theme colours, ellipses, interaction terms drawn as nodes).
+  const THEME_LOOK = { lvShape: 'ellipse', lvW: 108, lvH: 60, lvFill: '', lvStroke: '', lvText: '', indFill: '', indStroke: '', indText: '', modStyle: 'node' };
   const FONTS = {
     system: 'system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif', sans: 'Arial,Helvetica,"Liberation Sans",sans-serif',
     serif: '"Times New Roman",Times,"Liberation Serif",serif', georgia: 'Georgia,"DejaVu Serif",serif',
@@ -127,13 +129,14 @@
     naskh: '"Noto Naskh Arabic","Traditional Arabic","Times New Roman",serif'
   };
   const PRESETS = {
-    theme: {},
-    classic: { lvFill: '#4f81bd', lvStroke: '#2c5d8f', lvText: '#ffffff', indFill: '#fff2a8', indStroke: '#a8962e', indText: '#1f1f1f', pathColor: '#333333', outerColor: '#555555', interFill: '#c6efce', interStroke: '#2e7d32' },
-    journal: { font: 'serif', lvFill: '#ffffff', lvStroke: '#000000', lvText: '#000000', lvBold: false, indFill: '#ffffff', indStroke: '#000000', indText: '#000000', pathColor: '#000000', outerColor: '#000000', interFill: '#ffffff', interStroke: '#000000', lvStrokeW: 1.2, pathW: 1.4 },
-    pastel: { lvFill: '#e0f2fe', lvStroke: '#0284c7', lvText: '#0c4a6e', indFill: '#fce7f3', indStroke: '#db2777', indText: '#831843', pathColor: '#475569', outerColor: '#94a3b8', interFill: '#dcfce7', interStroke: '#16a34a' },
-    forest: { lvFill: '#dcfce7', lvStroke: '#15803d', lvText: '#14532d', indFill: '#fef3c7', indStroke: '#a16207', indText: '#422006', pathColor: '#3f3f46', outerColor: '#78716c', interFill: '#e0e7ff', interStroke: '#4338ca' },
-    contrast: { lvFill: '#000000', lvStroke: '#000000', lvText: '#ffffff', indFill: '#ffd400', indStroke: '#000000', indText: '#000000', pathColor: '#000000', outerColor: '#000000', pathW: 2.6, outerW: 1.6, lvStrokeW: 2, interFill: '#ffffff', interStroke: '#000000' },
-    boxes: { lvShape: 'rounded', indShape: 'rounded', lvW: 120, lvH: 52, lvFill: '#eef2ff', lvStroke: '#4338ca', lvText: '#1e1b4b', indFill: '#f8fafc', indStroke: '#64748b', pathColor: '#334155' }
+    smartpls: {},
+    theme: THEME_LOOK,
+    classic: { lvShape: 'ellipse', lvW: 108, lvH: 60, modStyle: 'node', lvFill: '#4f81bd', lvStroke: '#2c5d8f', lvText: '#ffffff', indFill: '#fff2a8', indStroke: '#a8962e', indText: '#1f1f1f', pathColor: '#333333', outerColor: '#555555', interFill: '#c6efce', interStroke: '#2e7d32' },
+    journal: { lvShape: 'ellipse', lvW: 108, lvH: 60, modStyle: 'node', font: 'serif', lvFill: '#ffffff', lvStroke: '#000000', lvText: '#000000', lvBold: false, indFill: '#ffffff', indStroke: '#000000', indText: '#000000', pathColor: '#000000', outerColor: '#000000', interFill: '#ffffff', interStroke: '#000000', lvStrokeW: 1.2, pathW: 1.4 },
+    pastel: { lvShape: 'ellipse', lvW: 108, lvH: 60, modStyle: 'node', lvFill: '#e0f2fe', lvStroke: '#0284c7', lvText: '#0c4a6e', indFill: '#fce7f3', indStroke: '#db2777', indText: '#831843', pathColor: '#475569', outerColor: '#94a3b8', interFill: '#dcfce7', interStroke: '#16a34a' },
+    forest: { lvShape: 'ellipse', lvW: 108, lvH: 60, modStyle: 'node', lvFill: '#dcfce7', lvStroke: '#15803d', lvText: '#14532d', indFill: '#fef3c7', indStroke: '#a16207', indText: '#422006', pathColor: '#3f3f46', outerColor: '#78716c', interFill: '#e0e7ff', interStroke: '#4338ca' },
+    contrast: { lvShape: 'ellipse', lvW: 108, lvH: 60, modStyle: 'node', lvFill: '#000000', lvStroke: '#000000', lvText: '#ffffff', indFill: '#ffd400', indStroke: '#000000', indText: '#000000', pathColor: '#000000', outerColor: '#000000', pathW: 2.6, outerW: 1.6, lvStrokeW: 2, interFill: '#ffffff', interStroke: '#000000' },
+    boxes: { modStyle: 'node', indFill: '', indStroke: '', indText: '', lvText: '', lvShape: 'rounded', indShape: 'rounded', lvW: 120, lvH: 52, lvFill: '#eef2ff', lvStroke: '#4338ca', lvText: '#1e1b4b', indFill: '#f8fafc', indStroke: '#64748b', pathColor: '#334155' }
   };
   P.style = function () {
     const m = this.model; m.style = m.style || { global: {}, el: {} };
@@ -141,7 +144,12 @@
     return Object.assign({}, STYLE_DEFAULTS, m.style.global);
   };
   P.elStyle = function (id) { const m = this.model; return (m.style && m.style.el && m.style.el[id]) || {}; };
-  P.dims = function (c) { const g = this.style(), e = c ? this.elStyle(c.id) : {}; return { rx: (e.lvW || g.lvW) / 2, ry: (e.lvH || g.lvH) / 2, shape: e.lvShape || g.lvShape }; };
+  P.dims = function (c) {
+    const g = this.style(), e = c ? this.elStyle(c.id) : {}, shape = e.lvShape || g.lvShape;
+    let rx = (e.lvW || g.lvW) / 2, ry = (e.lvH || g.lvH) / 2;
+    if (shape === 'circle') rx = ry = Math.min(rx, ry);
+    return { rx, ry, shape: shape === 'circle' ? 'ellipse' : shape, circle: shape === 'circle' };
+  };
 
   // ------------------------------------------------------------- geometry
   function ellipseEdge(cx, cy, tx, ty, rx, ry) {
@@ -202,13 +210,19 @@
         body += `<line class="outer" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-end="url(#${marker(oc)})"${styleAttr({ stroke: oc, 'stroke-width': ow })}/>`;
         if (g.showOuter && o && o.outer && o.outer[c.id] && o.outer[c.id][q] !== undefined) {
           const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
-          body += `<text class="olab" x="${mx}" y="${my - 3}" text-anchor="middle" style="font-size:${g.labelFont - 1}px">${esc(o.outer[c.id][q])}</text>`;
+          body += `<text class="olab" x="${mx}" y="${my - 3}" text-anchor="middle" style="font-size:${g.labelFont - 0.5}px">${esc(o.outer[c.id][q])}</text>`;
+        }
+        const ev = o && o.err && o.err[c.id] && o.err[c.id][q];
+        if (ev != null && ev !== '') {
+          const ux = c.side === 'left' ? -1 : c.side === 'right' ? 1 : 0, uy = ux ? 0 : (c.side === 'top' ? -1 : 1), er = 13;
+          const ex = p.x + ux * (p.w / 2 + er + 10), ey = p.y + uy * (p.h / 2 + er + 10);
+          body += `<line class="errline" x1="${ex - ux * er}" y1="${ey - uy * er}" x2="${p.x + ux * p.w / 2}" y2="${p.y + uy * p.h / 2}" marker-end="url(#${marker(oc)})"${styleAttr({ stroke: oc })}/><g class="err"><circle cx="${ex}" cy="${ey}" r="${er}"/><text x="${ex}" y="${ey + 3}" text-anchor="middle">${esc(ev)}</text></g>`;
         }
         body += `<g class="ind${isSel ? ' sel' : ''}" data-cid="${c.id}" data-name="${esc(p.name)}">${shapeSVG(ishape === 'rounded' ? 'rounded' : 'rect', p.x, p.y, p.w / 2, p.h / 2, styleAttr({ fill: iFill, stroke: isSel ? '' : iStroke }))}<text x="${p.x}" y="${p.y + iFont / 3}" text-anchor="middle"${styleAttr({ fill: iText, 'font-size': iFont + 'px' })}>${esc(fit(p.name, p.w - 4, iFont))}</text><title>${esc(p.name)}</title></g>`;
       });
     });
     // inner paths
-    const label = (mx, my, txt) => { const w = txt.length * g.labelFont * 0.6 + 8; return `<g class="plab"><rect x="${mx - w / 2}" y="${my - g.labelFont * 0.9}" width="${w}" height="${g.labelFont * 1.65}" rx="4"/><text x="${mx}" y="${my + g.labelFont * 0.3}" text-anchor="middle" style="font-size:${g.labelFont}px">${esc(txt)}</text></g>`; };
+    const label = (mx, my, txt, cls) => { const w = txt.length * g.labelFont * 0.6 + 8; return `<g class="plab${cls ? ' ' + cls : ''}"><rect x="${mx - w / 2}" y="${my - g.labelFont * 0.9}" width="${w}" height="${g.labelFont * 1.65}" rx="4"/><text x="${mx}" y="${my + g.labelFont * 0.3}" text-anchor="middle" style="font-size:${g.labelFont}px">${esc(txt)}</text></g>`; };
     m.paths.forEach(p => {
       const a = this.byId(p.from), b = this.byId(p.to); if (!a || !b) return;
       const da = this.dims(a), db = this.dims(b), e = this.elStyle(p.id);
@@ -216,12 +230,22 @@
       const isSel = sel && sel.type === 'path' && sel.id === p.id;
       const hl = this.pathLook(p.from + '>' + p.to);
       const col = isSel ? 'var(--accent)' : (e.color || g.pathColor), w = (e.width || g.pathW) * (isSel ? 1.5 : 1) * hl.k;
-      body += `<g class="path${isSel ? ' sel' : ''}${hl.ns ? ' ns' : ''}" data-pid="${p.id}"><line class="hit" x1="${s1[0]}" y1="${s1[1]}" x2="${s2[0]}" y2="${s2[1]}"/><line class="inner" x1="${s1[0]}" y1="${s1[1]}" x2="${s2[0]}" y2="${s2[1]}" marker-end="url(#${marker(col)})"${styleAttr({ stroke: col, 'stroke-width': w, 'stroke-dasharray': hl.ns ? dash('dashed', w / hl.k) : dash(e.style || g.pathStyle, w) })}/></g>`;
-      if (o && o.paths && o.paths[p.from + '>' + p.to] !== undefined) body += label((s1[0] + s2[0]) / 2, (s1[1] + s2[1]) / 2, o.paths[p.from + '>' + p.to]);
+      body += `<g class="path${isSel ? ' sel' : ''}${hl.ns ? ' ns' : ''}" data-pid="${p.id}"><line class="hit" x1="${s1[0]}" y1="${s1[1]}" x2="${s2[0]}" y2="${s2[1]}"/><line class="inner" x1="${s1[0]}" y1="${s1[1]}" x2="${s2[0]}" y2="${s2[1]}" marker-end="url(#${marker(col)})"${styleAttr({ stroke: col, 'stroke-width': w, 'stroke-dasharray': hl.ns ? dash('dashed', w / hl.k) : dash(e.style || g.pathStyle, w) })}/>${o && o.paths && o.paths[p.from + '>' + p.to] !== undefined ? label((s1[0] + s2[0]) / 2, (s1[1] + s2[1]) / 2, o.paths[p.from + '>' + p.to]) : ''}</g>`;
     });
     // interactions
     m.interactions.forEach(it => {
       const b = this.byId(it.y); if (!b) return;
+      const xa = this.byId(it.x), wc = this.byId(it.m), pp = m.paths.find(q => q.from === it.x && q.to === it.y);
+      if (g.modStyle !== 'node' && it.x !== it.m && xa && wc && pp) {
+        const da = this.dims(xa), db2 = this.dims(b), dw = this.dims(wc);
+        const s1 = shapeEdge(da.shape, xa.x, xa.y, b.x, b.y, da.rx, da.ry), s2 = shapeEdge(db2.shape, b.x, b.y, xa.x, xa.y, db2.rx + 2, db2.ry + 2);
+        const mx = (s1[0] + s2[0]) / 2, my = (s1[1] + s2[1]) / 2, w1 = shapeEdge(dw.shape, wc.x, wc.y, mx, my, dw.rx + 2, dw.ry + 2);
+        const isSel = sel && sel.type === 'inter' && sel.id === it.id, hl = this.pathLook(it.id + '>' + it.y), col = isSel ? 'var(--accent)' : (g.interStroke || 'var(--c3)');
+        // stop short of the path so its own label stays readable
+        const L = Math.hypot(mx - w1[0], my - w1[1]) || 1, ex = mx - (mx - w1[0]) / L * 8, ey = my - (my - w1[1]) / L * 8;
+        body += `<g class="inter modl${isSel ? ' sel' : ''}${hl.ns ? ' ns' : ''}" data-iid="${it.id}"><line class="hit" x1="${w1[0]}" y1="${w1[1]}" x2="${ex}" y2="${ey}"/><line class="modline${hl.ns ? ' ns' : ''}" x1="${w1[0]}" y1="${w1[1]}" x2="${ex}" y2="${ey}" marker-end="url(#${marker(col)})"${styleAttr({ stroke: col, 'stroke-width': hl.k !== 1 ? 1.6 * hl.k : '' })}/><title>${esc(it.name)}</title>${o && o.paths && o.paths[it.id + '>' + it.y] !== undefined ? label((w1[0] + ex) / 2, (w1[1] + ey) / 2, o.paths[it.id + '>' + it.y], 'mod') : ''}</g>`;
+        return;
+      }
       const db = this.dims(b), irx = db.rx * 0.88, iry = db.ry * 0.72;
       if (it.px === undefined) { it.px = b.x - 120; it.py = b.y - 120; }
       const e1 = ellipseEdge(it.px, it.py, b.x, b.y, irx, iry), e2 = shapeEdge(db.shape, b.x, b.y, it.px, it.py, db.rx + 2, db.ry + 2);
@@ -240,8 +264,14 @@
       const txt = e.lvText || g.lvText;
       body += `<g class="lv${isSel ? ' sel' : ''}${pend ? ' pend' : ''}${c.indicators.length ? '' : ' empty'}" data-id="${c.id}">` +
         shapeSVG(d.shape, c.x, c.y, d.rx, d.ry, styleAttr({ fill: e.lvFill || g.lvFill, stroke: isSel || pend ? '' : (e.lvStroke || g.lvStroke), 'stroke-width': isSel || pend ? '' : g.lvStrokeW }));
-      body += `<text class="lvname" x="${c.x}" y="${c.y + (r2 ? -font * 0.15 : font * 0.35)}" text-anchor="middle"${styleAttr({ fill: txt, 'font-size': font + 'px', 'font-weight': bold ? 600 : 400 })}>${esc(fit(c.name, 2 * d.rx - 10, font))}</text>`;
-      if (r2) body += `<text class="r2" x="${c.x}" y="${c.y + font * 1.15}" text-anchor="middle"${styleAttr({ fill: txt, 'font-size': (g.labelFont) + 'px' })}>${esc(r2)}</text>`;
+      if (d.circle) {
+        const below = c.side !== 'bottom' || !c.indicators.length;
+        body += `<text class="lvname out" x="${c.x}" y="${below ? c.y + d.ry + font + 4 : c.y - d.ry - 7}" text-anchor="middle"${styleAttr({ 'font-size': font + 'px', 'font-weight': bold ? 600 : 400 })}>${esc(fit(c.name, 2 * d.rx + 70, font))}</text>`;
+        if (r2) body += `<text class="r2" x="${c.x}" y="${c.y + font * 0.38}" text-anchor="middle"${styleAttr({ fill: txt, 'font-size': (g.labelFont + 1) + 'px', 'font-weight': 600 })}>${esc(String(r2).replace(/^[^0-9−-]+/, ''))}</text>`;
+      } else {
+        body += `<text class="lvname" x="${c.x}" y="${c.y + (r2 ? -font * 0.15 : font * 0.35)}" text-anchor="middle"${styleAttr({ fill: txt, 'font-size': font + 'px', 'font-weight': bold ? 600 : 400 })}>${esc(fit(c.name, 2 * d.rx - 10, font))}</text>`;
+        if (r2) body += `<text class="r2" x="${c.x}" y="${c.y + font * 1.15}" text-anchor="middle"${styleAttr({ fill: txt, 'font-size': (g.labelFont) + 'px' })}>${esc(r2)}</text>`;
+      }
       if (c.mode === 'B') body += `<text class="modeb" x="${c.x + d.rx * 0.85}" y="${c.y - d.ry * 0.62}" text-anchor="middle">B</text>`;
       body += `<title>${esc(c.name)}</title></g>`;
     });
@@ -257,8 +287,9 @@
     const r = this.svg.getBoundingClientRect(); if (!r.width || !this.model.constructs.length) return;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     const take = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
-    this.model.constructs.forEach(c => { const d = this.dims(c); take(c.x - d.rx, c.y - d.ry); take(c.x + d.rx, c.y + d.ry); this.indPos(c).forEach(p => { take(p.x - p.w / 2, p.y - p.h / 2); take(p.x + p.w / 2, p.y + p.h / 2); }); });
-    this.model.interactions.forEach(i => { take(i.px - 60, i.py - 30); take(i.px + 60, i.py + 30); });
+    const gs = this.style();
+    this.model.constructs.forEach(c => { const d = this.dims(c); take(c.x - d.rx, c.y - d.ry); take(c.x + d.rx, c.y + d.ry + (d.circle ? 22 : 0)); if (this.overlay && this.overlay.err) this.indPos(c).forEach(p => { take(p.x - p.w / 2 - 40, p.y - p.h / 2 - 40); take(p.x + p.w / 2 + 40, p.y + p.h / 2 + 40); }); this.indPos(c).forEach(p => { take(p.x - p.w / 2, p.y - p.h / 2); take(p.x + p.w / 2, p.y + p.h / 2); }); });
+    this.model.interactions.forEach(i => { if (gs.modStyle === 'node' || i.x === i.m) { take(i.px - 60, i.py - 30); take(i.px + 60, i.py + 30); } });
     const pad = 30, k = Math.min(1.4, Math.min((r.width - 2 * pad) / (x1 - x0), (r.height - 2 * pad) / (y1 - y0)));
     this.view = { k, x: (r.width - (x1 - x0) * k) / 2 - x0 * k, y: (r.height - (y1 - y0) * k) / 2 - y0 * k };
     this.render();
@@ -281,7 +312,7 @@
     const svg = this.svg; let drag = null;
     svg.addEventListener('pointerdown', ev => {
       if (ev.button !== 0) return;
-      const pt = this.toModel(ev), g = ev.target.closest('g');
+      const pt = this.toModel(ev), g = ev.target.closest('g.lv, g.path, g.inter, g.ind');
       const lv = g && g.classList.contains('lv') ? g.dataset.id : null;
       const pid = g && g.classList.contains('path') ? g.dataset.pid : null;
       const iid = g && g.classList.contains('inter') ? g.dataset.iid : null;
@@ -294,7 +325,7 @@
         this.pending = null; this.render(); return;
       }
       if (lv) { this.select({ type: 'construct', id: lv }); const c = this.byId(lv); drag = { kind: 'node', c, dx: pt.x - c.x, dy: pt.y - c.y, moved: false }; }
-      else if (iid) { this.select({ type: 'inter', id: iid }); const it = this.byId(iid); drag = { kind: 'inter', it, dx: pt.x - it.px, dy: pt.y - it.py, moved: false }; }
+      else if (iid) { this.select({ type: 'inter', id: iid }); const it = this.byId(iid); if (!g.classList.contains('modl')) drag = { kind: 'inter', it, dx: pt.x - it.px, dy: pt.y - it.py, moved: false }; }
       else if (pid) this.select({ type: 'path', id: pid });
       else if (ind) this.select({ type: 'indicator', cid: ind.dataset.cid, name: ind.dataset.name });
       else { this.select(null); drag = { kind: 'pan', sx: ev.clientX, sy: ev.clientY, vx: this.view.x, vy: this.view.y }; }
@@ -313,7 +344,7 @@
     svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
     svg.addEventListener('contextmenu', ev => {
       ev.preventDefault();
-      const g = ev.target.closest('g'), pt = this.toModel(ev);
+      const g = ev.target.closest('g.lv, g.path, g.inter, g.ind'), pt = this.toModel(ev);
       let s = null;
       if (g && g.classList.contains('lv')) s = { type: 'construct', id: g.dataset.id };
       else if (g && g.classList.contains('path')) s = { type: 'path', id: g.dataset.pid };

@@ -42,7 +42,20 @@ const URL = process.env.BABPLS_URL || 'http://127.0.0.1:8765/index.html';
   await p.selectOption('#md_x', { label: 'Satisfaction' }); await p.selectOption('#md_w', { label: 'Value' });
   const nInter = () => p.locator('#canvas g.inter').count(), before = await nInter();
   await p.click('#mdok'); if (await nInter() !== before + 1) throw new Error('moderating effect not added');
+  // drawn as a dashed line from the moderator to the middle of the moderated path; right-clicking it (or its value) selects it
+  const ml = await p.locator('#canvas g.inter.modl line.modline').last().boundingBox();
+  if (!ml) throw new Error('moderating effect not drawn as a line to the path');
+  await p.mouse.click(ml.x + ml.width / 2, ml.y + ml.height / 2, { button: 'right' });
+  if (!(await p.$$eval('#ctxmenu button', bs => bs.map(x => x.dataset.ctx))).includes('delete')) throw new Error('context menu of the moderating line has no delete');
+  await p.keyboard.press('Escape');
   await p.click('[data-act=undo]'); if (await nInter() !== before) throw new Error('undo did not remove the moderating effect');
+  await p.click('#calcbtn'); await p.click('#calcmenu [data-run=cbsem]'); await p.fill('#runfields [name=cbBoot]', '0');
+  await p.click('#rundlg button[type=submit]'); await p.waitForSelector('.restabs [data-kind=cbsem].on', { timeout: 120000 });
+  await p.click('[data-view=model]');
+  if (await p.$eval('#ov_errw', e => e.hidden)) throw new Error('error-term option hidden for CB-SEM');
+  if (!(await p.locator('#canvas .err').count())) throw new Error('CB-SEM error terms not drawn');
+  await p.selectOption('#ov_err', 'none'); if (await p.locator('#canvas .err').count()) throw new Error('error terms not hidden');
+  await p.selectOption('#ov_err', 'var');
   console.log('ok diagram results bar and moderation dialog');
   // example gallery: every guide's "Run this analysis" button opens the dialog with the described settings
   const small = { samples: '100', permutations: '50', bootSamples: '50', reps: '2', starts: '3', cbBoot: '0' };

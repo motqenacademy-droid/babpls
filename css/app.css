@@ -151,6 +151,13 @@ table.grid { border-collapse: collapse; width: max-content; min-width: 100%; fon
 #canvas .lv text { fill: var(--lv-ink); }
 #canvas .lv .lvname { font-weight: 600; font-size: 12.5px; }
 #canvas .lv .r2 { font-size: 11px; }
+#canvas .lv .lvname.out { fill: var(--ink); }
+#canvas .err circle { fill: color-mix(in srgb, var(--c3) 22%, var(--panel)); stroke: var(--c3); stroke-width: 1; }
+#canvas .err text { font-size: 8px; fill: var(--ink); }
+#canvas .errline { stroke-width: 1; }
+#canvas .inter.modl { cursor: pointer; }
+#canvas .inter.modl .hit { stroke: transparent; stroke-width: 12; }
+#canvas .inter.modl.sel .modline { stroke-width: 2.6; }
 #canvas .lv .modeb { font-size: 10px; font-weight: 700; fill: var(--c2); }
 #canvas .lv.sel > ellipse, #canvas .lv.sel > rect, #canvas .inter.sel ellipse { stroke: var(--sel); stroke-width: 3; }
 #canvas .lv.pend > ellipse, #canvas .lv.pend > rect { stroke: var(--c3); stroke-width: 3; stroke-dasharray: 6 3; }
@@ -180,7 +187,7 @@ table.grid { border-collapse: collapse; width: max-content; min-width: 100%; fon
 #canvas .inter ellipse { fill: var(--good-bg); stroke: var(--c3); stroke-width: 1.6; cursor: move; }
 #canvas .plab rect { fill: var(--panel); stroke: var(--line); }
 #canvas .plab text { font-size: 11px; font-weight: 600; }
-#canvas .olab { font-size: 10px; fill: var(--muted); }
+#canvas .olab { font-size: 10px; fill: var(--ink); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 
 /* results */
 #resultsview { display: flex; flex-direction: column; }
