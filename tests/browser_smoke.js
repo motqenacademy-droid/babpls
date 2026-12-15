@@ -49,6 +49,16 @@ const URL = process.env.BABPLS_URL || 'http://127.0.0.1:8765/index.html';
   if (!(await p.$$eval('#ctxmenu button', bs => bs.map(x => x.dataset.ctx))).includes('delete')) throw new Error('context menu of the moderating line has no delete');
   await p.keyboard.press('Escape');
   await p.click('[data-act=undo]'); if (await nInter() !== before) throw new Error('undo did not remove the moderating effect');
+  // path tool: drag from a construct and drop it on an arrow = moderating effect (SmartPLS 4); drop on a construct = path
+  const pt = (name) => p.evaluate(n => { const c = window.BabPls.editor.model.constructs.find(x => x.name === n); const g = document.querySelector(`#canvas g.lv[data-id="${c.id}"]`).getBoundingClientRect(); return [g.x + g.width / 2, g.y + g.height / 2]; }, name);
+  const onPath = (a, b) => p.evaluate(([a, b]) => { const m = window.BabPls.editor.model, id = n => m.constructs.find(x => x.name === n).id, q = m.paths.find(x => x.from === id(a) && x.to === id(b)); const l = document.querySelector(`#canvas g.path[data-pid="${q.id}"] line.inner`); const x1 = +l.getAttribute('x1'), y1 = +l.getAttribute('y1'), x2 = +l.getAttribute('x2'), y2 = +l.getAttribute('y2'); const M = l.getScreenCTM(), P = new DOMPoint(x1 + (x2 - x1) * 0.3, y1 + (y2 - y1) * 0.3).matrixTransform(M); return [P.x, P.y]; }, [a, b]);
+  const dragTo = async (from, to) => { await p.mouse.move(...from); await p.mouse.down(); await p.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, { steps: 4 }); await p.mouse.move(...to, { steps: 4 }); await p.mouse.up(); };
+  await p.click('[data-tool=path]');
+  await dragTo(await pt('Value'), await onPath('Satisfaction', 'Loyalty'));
+  const added = await p.evaluate(() => { const m = window.BabPls.editor.model, n = id => m.constructs.find(c => c.id === id).name; return m.interactions.map(i => [n(i.m), n(i.x), n(i.y)].join(',')); });
+  if (await nInter() !== before + 1 || !added.includes('Value,Satisfaction,Loyalty')) throw new Error('dropping an arrow on a path did not add the moderating effect: ' + added.join(' | '));
+  await p.click('[data-act=undo]'); if (await nInter() !== before) throw new Error('undo after drop failed');
+  await p.click('[data-tool=select]');
   await p.click('#calcbtn'); await p.click('#calcmenu [data-run=cbsem]'); await p.fill('#runfields [name=cbBoot]', '0');
   await p.click('#rundlg button[type=submit]'); await p.waitForSelector('.restabs [data-kind=cbsem].on', { timeout: 120000 });
   await p.click('[data-view=model]');

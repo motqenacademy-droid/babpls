@@ -156,6 +156,8 @@ table.grid { border-collapse: collapse; width: max-content; min-width: 100%; fon
 #canvas .err text { font-size: 8px; fill: var(--ink); }
 #canvas .errline { stroke-width: 1; }
 #canvas .inter.modl { cursor: pointer; }
+#canvas .ghost { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; pointer-events: none; }
+#canvas .ghost.mod { stroke: var(--c3); }
 #canvas .inter.modl .hit { stroke: transparent; stroke-width: 12; }
 #canvas .inter.modl.sel .modline { stroke-width: 2.6; }
 #canvas .lv .modeb { font-size: 10px; font-weight: 700; fill: var(--c2); }

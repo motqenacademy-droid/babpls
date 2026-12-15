@@ -1795,6 +1795,7 @@
     render: () => { },
     tool: tl => $$('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === tl)),
     warn: k => toast(t(k), 'bad'),
+    moderated: () => toast(t('mod_added'), 'good'),
     context: (s, x, y, pt) => openCtx(s, x, y, pt),
     rename: id => { const c = editor.byId(id); setTimeout(() => { const i = $('#p_name'); if (i) { i.focus(); i.select(); } }, 30); return c; },
     created: () => setTimeout(() => { const i = $('#p_name'); if (i) { i.focus(); i.select(); } }, 30)

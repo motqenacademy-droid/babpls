@@ -67,6 +67,18 @@
     this.addModerator(p.id, w, true);
     return '';
   };
+  // Path tool target: a construct gets a path; an existing path gets a moderating effect (SmartPLS 4: draw an arrow from the
+  // moderator onto the arrow it moderates).
+  P.link = function (from, g) {
+    this.pending = null;
+    if (g.classList.contains('lv')) {
+      if (g.dataset.id !== from) { const ok = this.addPath(from, g.dataset.id); if (!ok && this.hooks.warn) this.hooks.warn('path_exists'); }
+    } else if (g.classList.contains('path')) {
+      const p = this.model.paths.find(q => q.id === g.dataset.pid);
+      if (p) { const err = this.addModeration(p.to, p.from, from); if (err) { if (this.hooks.warn) this.hooks.warn(err === 'mod_err_same' ? 'mod_err_onpath' : err); } else if (this.hooks.moderated) this.hooks.moderated(); }
+    }
+    this.render();
+  };
   P.assign = function (cid, names) {
     const c = this.byId(cid); if (!c || !c.indicators) return;
     const add = names.filter(n => !c.indicators.includes(n)); if (!add.length) return;
@@ -275,6 +287,7 @@
       if (c.mode === 'B') body += `<text class="modeb" x="${c.x + d.rx * 0.85}" y="${c.y - d.ry * 0.62}" text-anchor="middle">B</text>`;
       body += `<title>${esc(c.name)}</title></g>`;
     });
+    if (this.ghost) { const q = this.ghost; body += `<line class="ghost${q.mod ? ' mod' : ''}" x1="${q.x1}" y1="${q.y1}" x2="${q.x2}" y2="${q.y2}" marker-end="url(#${marker(q.mod ? 'var(--c3)' : 'var(--accent)')})"/>`; }
     let defs = '<defs>';
     Object.entries(markers).forEach(([col, id]) => { defs += `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" style="fill:${esc(col)}"/></marker>`; });
     defs += '</defs>';
@@ -319,10 +332,10 @@
       const ind = g && g.classList.contains('ind') ? g : null;
       if (this.tool === 'construct' && !lv) { const c = this.addConstruct(pt.x, pt.y); this.setTool('select'); if (this.hooks.created) this.hooks.created(c); return; }
       if (this.tool === 'path') {
+        if (this.pending && (lv || pid)) { this.link(this.pending, g); return; }
         if (!lv) { this.pending = null; this.render(); return; }
-        if (!this.pending) { this.pending = lv; this.render(); return; }
-        if (this.pending !== lv) { const ok = this.addPath(this.pending, lv); if (!ok && this.hooks.warn) this.hooks.warn('path_exists'); }
-        this.pending = null; this.render(); return;
+        this.pending = lv; drag = { kind: 'link', from: lv, sx: ev.clientX, sy: ev.clientY, moved: false };
+        svg.setPointerCapture(ev.pointerId); this.render(); return;
       }
       if (lv) { this.select({ type: 'construct', id: lv }); const c = this.byId(lv); drag = { kind: 'node', c, dx: pt.x - c.x, dy: pt.y - c.y, moved: false }; }
       else if (iid) { this.select({ type: 'inter', id: iid }); const it = this.byId(iid); if (!g.classList.contains('modl')) drag = { kind: 'inter', it, dx: pt.x - it.px, dy: pt.y - it.py, moved: false }; }
@@ -333,6 +346,13 @@
     });
     svg.addEventListener('pointermove', ev => {
       if (!drag) return;
+      if (drag.kind === 'link') {
+        if (!drag.moved && Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) < 6) return;
+        drag.moved = true; const pt = this.toModel(ev), c = this.byId(drag.from);
+        const over = document.elementFromPoint(ev.clientX, ev.clientY), tg = over && svg.contains(over) && over.closest('g.lv, g.path');
+        this.ghost = { x1: c.x, y1: c.y, x2: pt.x, y2: pt.y, mod: !!(tg && tg.classList.contains('path')) };
+        this.render(); return;
+      }
       if (drag.kind === 'pan') { this.view.x = drag.vx + ev.clientX - drag.sx; this.view.y = drag.vy + ev.clientY - drag.sy; this.render(); return; }
       const pt = this.toModel(ev);
       if (!drag.moved) { this.snapshot(); drag.moved = true; }
@@ -340,7 +360,17 @@
       else { drag.it.px = Math.round(pt.x - drag.dx); drag.it.py = Math.round(pt.y - drag.dy); }
       this.render();
     });
-    const end = () => { if (drag && drag.moved && this.hooks.change) this.hooks.change(true); drag = null; };
+    const end = ev => {
+      if (drag && drag.kind === 'link') {
+        const d = drag; drag = null; this.ghost = null;
+        if (!d.moved) { this.render(); return; } // a click: wait for the second click on the target
+        const over = ev && ev.clientX !== undefined ? document.elementFromPoint(ev.clientX, ev.clientY) : null;
+        const tg = over && svg.contains(over) && over.closest('g.lv, g.path');
+        if (tg) this.link(d.from, tg); else { this.pending = null; this.render(); }
+        return;
+      }
+      if (drag && drag.moved && this.hooks.change) this.hooks.change(true); drag = null;
+    };
     svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
     svg.addEventListener('contextmenu', ev => {
       ev.preventDefault();
