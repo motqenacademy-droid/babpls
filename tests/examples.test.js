@@ -175,3 +175,28 @@ test('correlation matrix: CB-SEM on data reproducing the matrix', () => {
   const rel = Object.fromEntries(r.reliability.map(x => [x.construct, x]));
   near(rel.Textual.cr, 0.88, 0.01, 'cr'); assert.ok(rel.Visual.ave < 0.5 && rel.Speed.ave < 0.5);
 });
+
+test('hsb2 (real data): PROCESS models 4, 1 and 7', () => {
+  const P = require('../js/process2.js'), d = ds('hsb2');
+  assert.strictEqual(d.n, 200);
+  const run = o => P.tasks.hayes(d, null, null, Object.assign({ x: 'read', boot: 5000, seed: 1 }, o));
+  const ci = (row, lo, hi, msg) => { near(row.lo, lo, 0.01, msg + ' lo'); near(row.hi, hi, 0.01, msg + ' hi'); };
+  const term = (eq, name) => eq.terms.find(x => x.name === name);
+  // model 4: complementary partial mediation
+  let r = run({ hmodel: 4, m: ['math'], y: 'science', total: true });
+  near(term(r.equations[0], 'read').b, 0.61, 0.005, 'a'); near(term(r.equations[1], 'math').b, 0.40, 0.005, 'b');
+  const ind = r.indirect[0].rows[0]; near(ind.effect, 0.24, 0.005, 'indirect'); ci(ind, 0.14, 0.36, 'indirect');
+  near(r.direct.rows[0].effect, 0.37, 0.01, 'direct'); assert.ok(r.direct.rows[0].p < 0.001);
+  near(r.totalEffect[0].effect, 0.61, 0.005, 'total'); near(ind.effect / r.totalEffect[0].effect, 0.40, 0.01, 'proportion mediated');
+  // model 1: the academic program strengthens the effect of reading on math
+  r = run({ hmodel: 1, w: 'academic', y: 'math' });
+  const it = term(r.equations[0], 'read × academic'); near(it.b, 0.24, 0.005, 'interaction'); near(it.p, 0.018, 0.001, 'interaction p');
+  near(r.equations[0].tests[0].R2chg, 0.014, 0.001, 'R2 change');
+  const [w0, w1] = r.direct.rows; assert.deepStrictEqual([w0.w, w1.w], [0, 1]);
+  near(w0.effect, 0.39, 0.005, 'effect W=0'); ci(w0, 0.24, 0.54, 'W=0'); near(w1.effect, 0.63, 0.005, 'effect W=1'); ci(w1, 0.50, 0.77, 'W=1');
+  // model 7: first-stage moderated mediation
+  r = run({ hmodel: 7, m: ['math'], w: 'academic', y: 'science' });
+  const idx = r.indices[0]; near(idx.effect, 0.10, 0.005, 'index'); ci(idx, 0.02, 0.18, 'index');
+  const [c0, c1] = r.indirect[0].rows; near(c0.effect, 0.16, 0.005, 'indirect W=0'); ci(c0, 0.07, 0.28, 'indirect W=0');
+  near(c1.effect, 0.25, 0.005, 'indirect W=1'); ci(c1, 0.15, 0.38, 'indirect W=1');
+});

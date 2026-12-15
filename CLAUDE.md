@@ -10,7 +10,7 @@ BabPls (اسمه السابق YouPls حتى 0.7.0) برنامج مجاني مف�
 
 - الموقع: https://motqenacademy-droid.github.io/babpls/ (GitHub Pages من `main` عبر `pages.yml`)
 - المستودع: https://github.com/motqenacademy-droid/babpls (عام). التنزيلات: صفحة Releases.
-- الإصدار الحالي: **0.10.0**.
+- الإصدار الحالي: **0.10.1**.
 
 ## أين يوجد ماذا
 | المسار | المسؤولية |
@@ -34,7 +34,7 @@ BabPls (اسمه السابق YouPls حتى 0.7.0) برنامج مجاني مف�
 | `js/examples.js` | أدلة الأمثلة ثنائية اللغة (التشغيل، التفسير، ما يظهر) لكل تحليل |
 | `js/example-data.js` | **مولَّد** من `tools/make_examples.js` (لا يُحرَّر يدوياً) |
 | `js/worker.js`, `sw.js`, `manifest.webmanifest` | عامل الحساب، وتخزين PWA المؤقت، وبيان التطبيق |
-| `examples/` | تسع مجموعات بيانات مصطنعة ونماذجها |
+| `examples/` | عشر مجموعات بيانات ونماذجها: تسع مصطنعة، و`hsb2_students.csv` حقيقية (200 طالب، High School and Beyond) تُقرأ كما هي ولا يعيد المولّد كتابتها |
 | `desktop/` | Electron: `main.js` (بروتوكول `app://`، `--smoke`)، `build.js` (توقيع شرطي + appx)، `prepare.js` |
 | `tools/` | مولّدات الأمثلة، ومراجع التحقق بـPython (NumPy، semopy، statsmodels، openpyxl/pyreadstat) |
 | `tests/` | اختبارات Node، و`browser_smoke.js` (Playwright) |
@@ -42,7 +42,7 @@ BabPls (اسمه السابق YouPls حتى 0.7.0) برنامج مجاني مف�
 
 ## الأوامر
 ```bash
-npm test                                   # كل اختبارات Node (172) — يجب أن تنجح قبل أي التزام
+npm test                                   # كل اختبارات Node (173) — يجب أن تنجح قبل أي التزام
 python3 -m http.server 8765                # تشغيل التطبيق محلياً: http://127.0.0.1:8765/
 node tests/browser_smoke.js                # (والخادم السابق يعمل) يشغّل كل التحليلات وكل أمثلة المعرض في Chromium
 node tools/make_examples.js                # يعيد توليد examples/*.csv و js/example-data.js

@@ -2,7 +2,7 @@
  * Every file the app needs is precached; responses are served from the cache and refreshed in the background.
  * Bump VERSION with every release (tests/pwa.test.js checks it matches package.json). */
 'use strict';
-const VERSION = '0.10.0';
+const VERSION = '0.10.1';
 const CACHE = 'babpls-' + VERSION;
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
@@ -10,7 +10,7 @@ const FILES = [
   'js/i18n.js', 'js/docs.js', 'js/example-data.js', 'js/examples.js', 'js/app.js', 'js/worker.js',
   'assets/logo.svg',
   'examples/customer_satisfaction.csv', 'examples/workload_wellbeing.csv', 'examples/training_performance.csv', 'examples/corporate_reputation.csv',
-  'examples/hidden_segments.csv', 'examples/advertising_sales.csv', 'examples/purchase_decision.csv', 'examples/weighted_survey.csv', 'examples/cfa_correlations.csv', 'assets/icon-192.png', 'assets/icon-512.png', 'assets/favicon-32.png'
+  'examples/hidden_segments.csv', 'examples/advertising_sales.csv', 'examples/purchase_decision.csv', 'examples/weighted_survey.csv', 'examples/cfa_correlations.csv', 'examples/hsb2_students.csv', 'assets/icon-192.png', 'assets/icon-512.png', 'assets/favicon-32.png'
 ];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {

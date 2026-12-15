@@ -1,6 +1,7 @@
 // Generates the example datasets in examples/ and the embedded copy js/example-data.js.
-// Every dataset is synthetic, drawn from a known population model with a fixed seed, so the guides in
+// Every dataset but one is synthetic, drawn from a known population model with a fixed seed, so the guides in
 // js/examples.js can state what each analysis should find (tests/examples.test.js checks those claims).
+// The exception is examples/hsb2_students.csv: real, published data that is read as it is (see section 10).
 'use strict';
 const SEED_T = 27;
 const fs = require('fs'), path = require('path');
@@ -189,10 +190,18 @@ const sets = {};
   sets.matrix = { file: 'cfa_correlations.csv', matrix, n, models: [{ name: 'Model 1', model: { constructs: cs, paths: [P('m1', 'm3'), P('m2', 'm3')], interactions: [] } }] };
 }
 
+// ------------------------------------------------------------------ 10. high school students (real data: PROCESS)
+// 200 students from the High School and Beyond survey (US National Center for Education Statistics), the hsb2 sample
+// distributed with the R package openintro. Categorical variables are coded 0/1 (ses 1–3); the file is not regenerated.
+{
+  const csv = fs.readFileSync(path.join(OUT, 'hsb2_students.csv'), 'utf8').replace(/\r\n/g, '\n');
+  sets.hsb2 = { file: 'hsb2_students.csv', csv, keep: true, models: [{ name: 'Model 1', model: { constructs: [], paths: [], interactions: [] } }] };
+}
+
 for (const k of Object.keys(sets)) {
   const s = sets[k];
-  if (k !== 'customer') fs.writeFileSync(path.join(OUT, s.file), s.csv || s.matrix);
-  if (k !== 'customer' && s.models[0].model.constructs.length) fs.writeFileSync(path.join(OUT, s.file.replace(/\.csv$/, '.model.json')), JSON.stringify(s.models.length > 1 ? { models: s.models } : s.models[0].model, null, 1) + '\n');
+  if (k !== 'customer' && !s.keep) fs.writeFileSync(path.join(OUT, s.file), s.csv || s.matrix);
+  if (k !== 'customer' && !s.keep && s.models[0].model.constructs.length) fs.writeFileSync(path.join(OUT, s.file.replace(/\.csv$/, '.model.json')), JSON.stringify(s.models.length > 1 ? { models: s.models } : s.models[0].model, null, 1) + '\n');
   console.log(k.padEnd(12), s.file, s.csv ? s.csv.split('\n').length - 2 + ' rows' : 'matrix');
 }
 fs.writeFileSync(path.join(__dirname, '..', 'js', 'example-data.js'),

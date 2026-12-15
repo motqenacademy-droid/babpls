@@ -325,6 +325,36 @@
         read: { ar: 'تُقرأ المطابقة والتشبعات والمسارات كما في أي CB-SEM. صيغة الملف: سطر رأس بالأسماء، ثم مصفوفة كاملة أو مثلث سفلي، وسطر اختياري sd (لتحويل الارتباطات إلى تغايرات) وسطر mean.', en: 'Fit, loadings and paths are read as in any CB-SEM. File format: a header of names, then a full or lower-triangular matrix, an optional sd row (to turn correlations into covariances) and a mean row.' },
         expect: { ar: 'CFI ≈ 0.97 وRMSEA ≈ 0.06 وSRMR ≈ 0.03: مطابقة مقبولة. Visual ← Speed ≈ 0.32 (p ≈ 0.001) وTextual ← Speed ≈ 0.18 (p ≈ 0.04). موثوقية العامل اللفظي ≈ 0.88، أما AVE للبصري والسرعة فأقل من 0.50.', en: 'CFI ≈ 0.97, RMSEA ≈ 0.06 and SRMR ≈ 0.03: acceptable fit. Visual → Speed ≈ 0.32 (p ≈ 0.001) and Textual → Speed ≈ 0.18 (p ≈ 0.04). The verbal factor’s reliability is ≈ 0.88, while the AVE of Visual and Speed is below 0.50.' }
       }]
+    },
+    // ------------------------------------------------------------------------------------------ hsb2 (real data)
+    {
+      id: 'hsb2', file: 'hsb2_students.csv',
+      title: { ar: 'طلاب الثانوية: القراءة والرياضيات والعلوم (بيانات حقيقية)', en: 'High school students: reading, math and science (real data)' },
+      story: {
+        ar: 'بيانات حقيقية منشورة لـ200 طالب من مسح High School and Beyond الأمريكي (المركز الوطني لإحصاءات التعليم NCES، عينة hsb2 في حزمة openintro). الدرجات في القراءة والكتابة والرياضيات والعلوم والدراسات الاجتماعية، ومعها الجنس والمستوى الاجتماعي الاقتصادي ونوع المدرسة والمسار الدراسي. مثال تربوي على الوساطة والتعديل والوساطة المعدَّلة بـPROCESS لهايز، ولا يحتاج نموذجاً في المحرّر.',
+        en: 'Real, published data on 200 students from the US High School and Beyond survey (National Center for Education Statistics; the hsb2 sample in the openintro package): scores in reading, writing, math, science and social studies, with gender, socioeconomic status, school type and study program. An education example of mediation, moderation and moderated mediation with Hayes’ PROCESS; no model is needed in the editor.'
+      },
+      vars: [['read', 'درجة القراءة (X)', 'Reading score (X)'], ['math', 'درجة الرياضيات (M أو Y)', 'Math score (M or Y)'], ['science', 'درجة العلوم (Y)', 'Science score (Y)'], ['academic', 'المسار الأكاديمي: 1 = أكاديمي، 0 = عام أو مهني (W)', 'Academic program: 1 = academic, 0 = general or vocational (W)'], ['write, socst', 'درجتا الكتابة والدراسات الاجتماعية', 'Writing and social studies scores'], ['female', '1 = أنثى، 0 = ذكر', '1 = female, 0 = male'], ['ses', 'المستوى الاجتماعي الاقتصادي: 1 منخفض، 2 متوسط، 3 مرتفع', 'Socioeconomic status: 1 low, 2 middle, 3 high'], ['private', '1 = مدرسة خاصة، 0 = حكومية', '1 = private school, 0 = public']],
+      analyses: [
+        {
+          kind: 'hayes', model: 0, preset: { hModel: 4, hX: 'read', hM: ['math'], hY: 'science', hBoot: 5000, seed: 1, hTotal: true },
+          how: { ar: ['من قائمة «PROCESS (هايز)» اختر «نماذج PROCESS من 1 إلى 92 (هايز)» ثم النموذج 4 (وساطة بسيطة).', 'X = read وM = math وY = science، و5000 عينة إقلاع ذاتي، والبذرة 1.'], en: ['From the “PROCESS (Hayes)” menu choose “PROCESS models 1–92 (Hayes)”, model 4 (simple mediation).', 'X = read, M = math, Y = science, 5000 bootstrap samples, seed 1.'] },
+          read: { ar: 'المسار a في معادلة math، والمساران b وc′ في معادلة science. التأثير غير المباشر a×b دال إذا لم يتضمن فاصل الإقلاع 95% الصفر؛ ثم يحدد الأثر المباشر نوع الوساطة.', en: 'Path a is in the math equation, paths b and c′ in the science equation. The indirect effect a×b is significant when its 95% bootstrap interval excludes zero; the direct effect then tells the type of mediation.' },
+          expect: { ar: 'a ≈ 0.61 وb ≈ 0.40، والتأثير غير المباشر ≈ 0.24 [0.14، 0.36] دال. الأثر المباشر ≈ 0.37 دال أيضاً (p < 0.001) والكلي ≈ 0.61: وساطة جزئية تكميلية، ونحو 40% من أثر القراءة في العلوم يمرّ عبر الرياضيات.', en: 'a ≈ 0.61 and b ≈ 0.40; the indirect effect ≈ 0.24 [0.14, 0.36] is significant. The direct effect ≈ 0.37 is significant too (p < 0.001) and the total ≈ 0.61: complementary partial mediation, with about 40% of the effect of reading on science passing through math.' }
+        },
+        {
+          kind: 'hayes', model: 0, preset: { hModel: 1, hX: 'read', hW: 'academic', hY: 'math', hBoot: 5000, seed: 1 },
+          how: { ar: ['النموذج 1 (تعديل بسيط): X = read وW = academic وY = math.', 'المعدِّل ثنائي (0/1)، فيُفحص الأثر عند قيمتيه تلقائياً.'], en: ['Model 1 (simple moderation): X = read, W = academic, Y = math.', 'The moderator is binary (0/1), so the effect is probed at its two values automatically.'] },
+          read: { ar: 'معامل حد التفاعل read × academic واختبار الزيادة في R² يحكمان على التعديل؛ والتأثيرات الشرطية تبيّن أثر القراءة في كل مسار.', en: 'The coefficient of read × academic and the R² change test decide on moderation; the conditional effects show the effect of reading in each program.' },
+          expect: { ar: 'التفاعل ≈ 0.24 دال (p ≈ 0.018) وΔR² ≈ 0.014. أثر درجة القراءة في الرياضيات ≈ 0.39 [0.24، 0.54] في المسار العام أو المهني، و≈ 0.63 [0.50، 0.77] في المسار الأكاديمي: المسار الأكاديمي يقوّي الأثر.', en: 'The interaction ≈ 0.24 is significant (p ≈ 0.018), ΔR² ≈ 0.014. One reading point raises math by ≈ 0.39 [0.24, 0.54] in general or vocational programs and by ≈ 0.63 [0.50, 0.77] in the academic program: the academic program strengthens the effect.' }
+        },
+        {
+          kind: 'hayes', model: 0, preset: { hModel: 7, hX: 'read', hM: ['math'], hW: 'academic', hY: 'science', hBoot: 5000, seed: 1 },
+          how: { ar: ['النموذج 7 (وساطة معدَّلة في المرحلة الأولى): X = read وM = math وW = academic وY = science.'], en: ['Model 7 (first-stage moderated mediation): X = read, M = math, W = academic, Y = science.'] },
+          read: { ar: 'مؤشر الوساطة المعدَّلة دال إذا لم يتضمن فاصله الصفر، ويعني أن التأثير غير المباشر يختلف بين المسارين؛ ويُقرأ معه التأثير غير المباشر الشرطي في كل مسار.', en: 'The index of moderated mediation is significant when its interval excludes zero, meaning the indirect effect differs between the programs; read it with the conditional indirect effect in each program.' },
+          expect: { ar: 'المؤشر ≈ 0.10 [0.02، 0.18] دال. التأثير غير المباشر ≈ 0.16 [0.07، 0.28] في المسار العام أو المهني، و≈ 0.25 [0.15، 0.38] في الأكاديمي: القراءة تخدم العلوم عبر الرياضيات أكثر لدى طلاب المسار الأكاديمي.', en: 'The index ≈ 0.10 [0.02, 0.18] is significant. The indirect effect is ≈ 0.16 [0.07, 0.28] in general or vocational programs and ≈ 0.25 [0.15, 0.38] in the academic program: reading helps science through math more for academic students.' }
+        }
+      ]
     }
   ];
   root.YP_EXAMPLES = EX;
