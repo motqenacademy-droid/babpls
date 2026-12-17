@@ -67,6 +67,7 @@
     });
     const N = data.reduce((a, d) => a + d.n, 0);
     const exo = []; for (let j = 0; j < m; j++) if (!spec.pred[j].length) exo.push(j);
+    const ecv = []; (model.ecov || []).forEach(e => { const a = ind.indexOf(e.a), b = ind.indexOf(e.b); if (a >= 0 && b >= 0 && a !== b && !ecv.some(([x, y]) => (x === a && y === b) || (x === b && y === a))) ecv.push([a, b]); });
     const single = k => spec.lv.filter(l => l.idx.includes(k)).length === 1 && spec.lv.some(l => l.idx.length === 1 && l.idx[0] === k);
     // slots per group: L, B, P, T, tau, alpha. level: 'configural' | 'metric' | 'scalar'; equal: set of path keys "i>j" constrained equal
     function layout(level, equalPaths) {
@@ -79,21 +80,23 @@
         exo.forEach((a, x) => exo.forEach((b, y) => { if (y >= x) slots.push({ g, t: 'P', a, b, id: id(`P${a},${b}|${g}`) }); }));
         for (let j = 0; j < m; j++) if (spec.pred[j].length) slots.push({ g, t: 'P', a: j, b: j, id: id(`P${j},${j}|${g}`) });
         for (let k = 0; k < p; k++) if (!single(k)) slots.push({ g, t: 'T', k, id: id(`T${k}|${g}`) });
+        ecv.forEach(([a, b]) => slots.push({ g, t: 'TC', a, b, id: id(`TC${a},${b}|${g}`) })); // error covariances from the diagram, free in every group
         for (let k = 0; k < p; k++) slots.push({ g, t: 'tau', k, id: level === 'scalar' ? id(`tau${k}`) : id(`tau${k}|${g}`) });
         if (level === 'scalar' && g > 0) for (let j = 0; j < m; j++) slots.push({ g, t: 'alpha', j, id: id(`alpha${j}|${g}`) });
       }
       return { slots, q };
     }
     function build(th, slots, g) {
-      const L = zeros(p, m), B = zeros(m, m), Ps = zeros(m, m), Th = new Array(p).fill(0), tau = new Array(p).fill(0), al = new Array(m).fill(0);
+      const L = zeros(p, m), B = zeros(m, m), Ps = zeros(m, m), Th = new Array(p).fill(0), tau = new Array(p).fill(0), al = new Array(m).fill(0), TC = [];
       spec.lv.forEach((l, j) => { L[l.idx[0]][j] = 1; });
       slots.forEach(s => {
         if (s.g !== g) return; const v = th[s.id];
         if (s.t === 'L') L[s.k][s.j] = v; else if (s.t === 'B') B[s.i][s.j] = v; else if (s.t === 'P') { Ps[s.a][s.b] = v; Ps[s.b][s.a] = v; }
-        else if (s.t === 'T') Th[s.k] = v; else if (s.t === 'tau') tau[s.k] = v; else al[s.j] = v;
+        else if (s.t === 'T') Th[s.k] = v; else if (s.t === 'TC') TC.push([s.a, s.b, v]); else if (s.t === 'tau') tau[s.k] = v; else al[s.j] = v;
       });
       const A = inverse(eye(m).map((r, i) => r.map((v, k) => v - B[i][k]))), M = matmul(matmul(A, Ps), transpose(A));
       const Sig = matmul(matmul(L, M), transpose(L)); for (let k = 0; k < p; k++) Sig[k][k] += Th[k];
+      TC.forEach(([a, b, v]) => { Sig[a][b] += v; Sig[b][a] += v; });
       const Aal = A.map(r => dot(r, al)), mu = tau.map((t, k) => t + dot(L[k], Aal));
       return { L, B, Ps, Th, tau, al, A, M, Sig, mu, Aal };
     }
@@ -119,6 +122,7 @@
           else if (s.t === 'B') v = 2 * MGA[s.j][s.i] - 2 * uLA[s.i] * st.Aal[s.j];
           else if (s.t === 'P') v = s.a === s.b ? H[s.a][s.a] : 2 * H[s.a][s.b];
           else if (s.t === 'T') v = W[s.k][s.k];
+          else if (s.t === 'TC') v = 2 * W[s.a][s.b];
           else if (s.t === 'tau') v = -2 * u[s.k];
           else v = -2 * uLA[s.j];
           gr[s.id] += w * v;

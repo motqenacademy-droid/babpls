@@ -209,3 +209,13 @@ test('CB-SEM error covariances match the AMOS-style module (standardised estimat
   r.loadings.forEach(l => { const x = a.weights.find(w => w.from === l.construct && w.to === l.indicator); close(l.std, x.std, 1e-4, 'loading ' + l.indicator); });
   assert.ok(!r.mi.some(x => x.type === 'ecov' && (x.label === 'sat_1 ~~ sat_2' || x.label === 'sat_2 ~~ sat_1')), 'a freed error covariance is not a modification index');
 });
+
+test('error covariances drawn in the diagram reach the AMOS-style module and multi-group CB-SEM', () => {
+  const A = require('../js/amos.js'), E3 = require('../js/advanced3.js');
+  const m = model(); m.ecov = [{ a: 'sat_1', b: 'sat_2' }];
+  const viaSyntax = A.tasks.amos_sem(ds, model(), {}, { estimator: 'ML', syntax: 'sat_1 ~~ sat_2' }), viaDiagram = A.tasks.amos_sem(ds, m, {}, { estimator: 'ML' });
+  close(viaDiagram.fit.def.cmin, viaSyntax.fit.def.cmin, 1e-8, 'AMOS CMIN with the diagram error covariance');
+  assert.ok(E3.cbsemMG(ds, m, {}, { groupVar: 'gender', gradCheck: true }).maxGradDiff < 1e-6, 'multi-group gradient with an error covariance');
+  const g1 = E3.cbsemMG(ds, m, {}, { groupVar: 'gender' }), g0 = E3.cbsemMG(ds, model(), {}, { groupVar: 'gender' });
+  assert.strictEqual(g0.invariance[0].ddf, g1.invariance[0].ddf);
+});

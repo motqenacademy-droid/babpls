@@ -603,7 +603,8 @@
   const ovNeedsBoot = () => /p|t/.test(S.ov.inner.replace('coef', '')) || /p|t/.test(S.ov.outer.replace('load', ''));
   function bootFor(kind, model) { // a bootstrap result for exactly this model, to add p/t values to PLS output
     if (kind === 'bootstrap') return S.results.bootstrap;
-    const b = S.results.bootstrap; return b && sig(b.meta.model) === sig(model) && b.meta.dataVer === S.dataVer ? b : null;
+    const b = S.results.bootstrap, r = S.results[kind], im = x => (x && x.meta && x.meta.settings && x.meta.settings.interMethod) || 'twostage';
+    return b && sig(b.meta.model) === sig(model) && b.meta.dataVer === S.dataVer && (!model.interactions.length || im(b) === im(r)) ? b : null;
   }
   function applyOverlay(kind) {
     const r = S.results[kind]; if (!r) return;
@@ -791,7 +792,10 @@
     const low = ids.map(id => editor.byId(id)), inds = [];
     low.forEach(c => c.indicators.forEach(n => { if (!inds.includes(n)) inds.push(n); }));
     editor.snapshot();
-    const x = Math.min(...low.map(c => c.x)) - 230, y = Math.round(low.reduce((a, c) => a + c.y, 0) / low.length);
+    // Left of the lower-order constructs, clear of their (usually left-side) indicators, and never on top of another construct.
+    const x = Math.min(...low.map(c => c.x)) - 300;
+    let y = Math.round(low.reduce((a, c) => a + c.y, 0) / low.length);
+    for (let k = 0; k < 20 && M.constructs.some(c => Math.abs(c.x - x) < 110 && Math.abs(c.y - y) < 90); k++) y += 100;
     const h = { id: window.YPEditor.newId('c'), name, mode: type === 'rf' ? 'B' : 'A', indicators: inds, x, y, side: 'left', hideInd: true };
     M.constructs.push(h);
     low.forEach(c => { const [from, to] = type === 'rf' ? [c.id, h.id] : [h.id, c.id]; if (!M.paths.some(p => p.from === from && p.to === to)) M.paths.push({ id: window.YPEditor.newId('p'), from, to }); });
@@ -1505,7 +1509,7 @@
     const css = Array.from(document.styleSheets).map(ss => { try { return Array.from(ss.cssRules).map(x => x.cssText).filter(x => /#canvas/.test(x)).join('\n'); } catch (e) { return ''; } }).join('\n');
     const style = document.createElementNS('http://www.w3.org/2000/svg', 'style'); style.textContent = css; clone.insertBefore(style, clone.firstChild);
     const cs = getComputedStyle(document.documentElement);
-    clone.setAttribute('style', ['--ink', '--line', '--edge', '--accent', '--c1', '--c2', '--c3', '--lv', '--lv-ink', '--ind', '--bg', '--panel', '--muted', '--sel', '--good-bg', '--grid'].map(v => `${v}:${cs.getPropertyValue(v)}`).join(';') + `;background:${cs.getPropertyValue('--bg')};font-family:${svg.style.fontFamily}`);
+    clone.setAttribute('style', ['--ink', '--line', '--edge', '--accent', '--c1', '--c2', '--c3', '--c4', '--c5', '--c6', '--lv', '--lv-ink', '--ind', '--bg', '--panel', '--muted', '--sel', '--good-bg', '--grid'].map(v => `${v}:${cs.getPropertyValue(v)}`).join(';') + `;background:${cs.getPropertyValue('--bg')};font-family:${svg.style.fontFamily}`);
     clone.removeAttribute('data-tool'); clone.removeAttribute('id'); clone.setAttribute('id', 'canvas');
     const src = new XMLSerializer().serializeToString(clone), name = slug(S.name) + '_model';
     if (kind === 'svg') { download(name + '.svg', src, 'image/svg+xml'); return; }

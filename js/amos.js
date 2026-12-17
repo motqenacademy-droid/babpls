@@ -179,6 +179,7 @@
       if (c.indicators.length === 1) single.add(c.indicators[0]);
     });
     (model.paths || []).forEach(p => { if (!byId[p.from] || !byId[p.to]) { errs.push({ code: 'bad_path' }); return; } setA(byId[p.to].name, byId[p.from].name, null, 'diagram'); });
+    (model.ecov || []).forEach(e => { if (obsSet.has(e.a) && obsSet.has(e.b) && e.a !== e.b) setS(e.a, e.b, null, 'diagram'); }); // error covariances drawn in the editor
     // ---- syntax
     const P = parseSyntax(syntax); errs.push(...P.errs);
     const synLat = new Set(), firstDone = new Set(), defs = [];
