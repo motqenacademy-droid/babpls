@@ -48,7 +48,7 @@ const URL = process.env.BABPLS_URL || 'http://127.0.0.1:8765/index.html';
   await p.mouse.click(ml.x + ml.width / 2, ml.y + ml.height / 2, { button: 'right' });
   if (!(await p.$$eval('#ctxmenu button', bs => bs.map(x => x.dataset.ctx))).includes('delete')) throw new Error('context menu of the moderating line has no delete');
   await p.keyboard.press('Escape');
-  await p.click('[data-act=undo]'); if (await nInter() !== before) throw new Error('undo did not remove the moderating effect');
+  await p.click('#gundo'); if (await nInter() !== before) throw new Error('undo did not remove the moderating effect');
   // path tool: drag from a construct and drop it on an arrow = moderating effect (SmartPLS 4); drop on a construct = path
   const pt = (name) => p.evaluate(n => { const c = window.BabPls.editor.model.constructs.find(x => x.name === n); const g = document.querySelector(`#canvas g.lv[data-id="${c.id}"]`).getBoundingClientRect(); return [g.x + g.width / 2, g.y + g.height / 2]; }, name);
   const onPath = (a, b) => p.evaluate(([a, b]) => { const m = window.BabPls.editor.model, id = n => m.constructs.find(x => x.name === n).id, q = m.paths.find(x => x.from === id(a) && x.to === id(b)); const l = document.querySelector(`#canvas g.path[data-pid="${q.id}"] line.inner`); const x1 = +l.getAttribute('x1'), y1 = +l.getAttribute('y1'), x2 = +l.getAttribute('x2'), y2 = +l.getAttribute('y2'); const M = l.getScreenCTM(), P = new DOMPoint(x1 + (x2 - x1) * 0.3, y1 + (y2 - y1) * 0.3).matrixTransform(M); return [P.x, P.y]; }, [a, b]);
@@ -57,7 +57,7 @@ const URL = process.env.BABPLS_URL || 'http://127.0.0.1:8765/index.html';
   await dragTo(await pt('Value'), await onPath('Satisfaction', 'Loyalty'));
   const added = await p.evaluate(() => { const m = window.BabPls.editor.model, n = id => m.constructs.find(c => c.id === id).name; return m.interactions.map(i => [n(i.m), n(i.x), n(i.y)].join(',')); });
   if (await nInter() !== before + 1 || !added.includes('Value,Satisfaction,Loyalty')) throw new Error('dropping an arrow on a path did not add the moderating effect: ' + added.join(' | '));
-  await p.click('[data-act=undo]'); if (await nInter() !== before) throw new Error('undo after drop failed');
+  await p.click('#gundo'); if (await nInter() !== before) throw new Error('undo after drop failed');
   await p.click('[data-tool=select]');
   await p.click('#calcbtn'); await p.click('#calcmenu [data-run=cbsem]'); await p.fill('#runfields [name=cbBoot]', '0');
   await p.click('#rundlg button[type=submit]'); await p.waitForSelector('.restabs [data-kind=cbsem].on', { timeout: 120000 });
@@ -83,11 +83,11 @@ const URL = process.env.BABPLS_URL || 'http://127.0.0.1:8765/index.html';
   await p.mouse.click(cvb.x + 20, cvb.y + 20, { button: 'right' }); await p.click('#ctxmenu [data-ctx=hoc]');
   await p.fill('#hoc_name', 'HOC test'); await p.$$eval('#hoc_list input', is => is.slice(0, 2).forEach(i => { i.checked = true; })); await p.click('#hocok');
   if (!(await p.evaluate(() => window.BabPls.editor.model.constructs.some(c => c.name === 'HOC test' && c.hideInd && c.indicators.length > 2)))) throw new Error('higher-order construct not created');
-  await p.click('[data-act=undo]');
+  await p.click('#gundo');
   await p.mouse.click(cvb.x + 20, cvb.y + 20, { button: 'right' }); await p.click('#ctxmenu [data-ctx=addnote]');
   await p.fill('#p_note', 'note'); await p.press('#p_note', 'Tab');
   if (await p.locator('#canvas g.note').count() !== 1) throw new Error('note not added');
-  for (let k = 0; k < 3; k++) await p.click('[data-act=undo]'); // note text, note, error covariance
+  for (let k = 0; k < 3; k++) await p.click('#gundo'); // note text, note, error covariance
   if (await p.locator('#canvas g.ecov').count()) throw new Error('undo did not remove the error covariance');
   console.log('ok diagram results bar and moderation dialog');
   // keyboard: nudge, undo/redo by keys and header buttons, tools, views, shortcuts sheet
@@ -108,6 +108,22 @@ const URL = process.env.BABPLS_URL || 'http://127.0.0.1:8765/index.html';
   await p.keyboard.press('Alt+1'); if (await p.$eval('#dataview', e => e.hidden)) throw new Error('Alt+1 did not open Data');
   await p.keyboard.press('Alt+2'); if (await p.$eval('#modelview', e => e.hidden)) throw new Error('Alt+2 did not open Model');
   console.log('ok keyboard shortcuts and undo');
+  // analysis finder: search filters the menu (Arabic or English words), Enter-ready, recent analyses listed
+  await p.keyboard.press('Control+k'); if (await p.$eval('#calcmenu', m => m.hidden)) throw new Error('Ctrl+K did not open the analysis finder');
+  const vis = () => p.$$eval('#calclist button[data-run]', bs => bs.filter(x => !x.hidden).map(x => x.dataset.run));
+  const all = (await vis()).length; await p.fill('#calcq', 'bootstrap');
+  const hit = await vis(); if (!hit.includes('bootstrap') || hit.length >= all) throw new Error('finder did not filter: ' + hit.join(','));
+  await p.fill('#calcq', 'zzzz'); if (await p.$eval('#calcnone', e => e.hidden)) throw new Error('finder shows no empty state');
+  if (!(await p.locator('#calcrecent button').count())) throw new Error('recent analyses missing');
+  const box2 = await p.$eval('#calcmenu', m => { const r = m.getBoundingClientRect(); return [r.left, r.right, innerWidth]; });
+  if (box2[0] < 0 || box2[1] > box2[2]) throw new Error('analysis finder runs off the screen: ' + box2.join(','));
+  await p.keyboard.press('Escape');
+  // hypotheses table and the analysis steps
+  await p.click('[data-view=results]'); await p.click('.restabs [data-kind=bootstrap]');
+  if (!(await p.$eval('#secout', e => /H1/.test(e.textContent)))) throw new Error('hypotheses table missing in bootstrap results');
+  await p.click('[data-view=model]'); await p.mouse.click(cvb.x + 8, cvb.y + 8);
+  if (await p.locator('#props .wf li.done').count() < 4) throw new Error('analysis steps do not show the finished steps');
+  console.log('ok analysis finder, hypotheses and analysis steps');
   // example gallery: every guide's "Run this analysis" button opens the dialog with the described settings
   const small = { samples: '100', permutations: '50', bootSamples: '50', reps: '2', starts: '3', cbBoot: '0' };
   const guides = await p.evaluate(() => window.YP_EXAMPLES.map(e => [e.id, e.analyses.length]));

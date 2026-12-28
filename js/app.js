@@ -72,7 +72,9 @@
   const stars = p => !isFinite(p) ? '' : p < 0.001 ? '***' : p < 0.01 ? '**' : p < 0.05 ? '*' : '';
   function toast(msg, kind) {
     const el = document.createElement('div'); el.className = 'toast ' + (kind || ''); el.textContent = msg;
-    $('#toasts').appendChild(el); setTimeout(() => el.classList.add('out'), 3800); setTimeout(() => el.remove(), 4300);
+    $('#toasts').appendChild(el); const life = kind === 'bad' ? 6000 : kind === 'good' ? 2200 : 3500;
+    while ($('#toasts').children.length > 3) $('#toasts').firstChild.remove();
+    setTimeout(() => el.classList.add('out'), life); setTimeout(() => el.remove(), life + 500);
   }
   function download(name, text, type) {
     const blob = text instanceof Blob ? text : new Blob([text], { type: type || 'text/plain;charset=utf-8' });
@@ -296,10 +298,13 @@
     return h;
   }
   function welcome() {
+    const card3 = (act, icon, title, desc, alt) => `<div class="wcard${act === 'example' ? ' main' : ''}"><button data-act="${act}"><span class="wic" aria-hidden="true">${icon}</span><b>${esc(t(title))}</b><small>${esc(t(desc))}</small></button>${alt ? `<button class="link" data-act="${alt[0]}">${esc(t(alt[1]))}</button>` : ''}</div>`;
     return `<div class="welcome"><img src="assets/logo.svg" alt="" width="84" height="84"><h1>BabPls</h1><p>${t('tagline')}</p>
-      <div class="actions"><button class="primary" data-act="example">${t('load_example')}</button><button data-act="examples">${t('examples_gallery')}</button><button data-act="import">${t('import_csv')}</button><button data-act="open">${t('open_project')}</button><button data-act="covimport">${t('import_cov')}</button></div>
+      <div class="wcards">${card3('example', '▶', 'w_try', 'w_try_d', ['examples', 'w_try_alt'])}${card3('import', '⤒', 'w_import', 'w_import_d', ['covimport', 'w_import_alt'])}${card3('open', '📂', 'w_open', 'w_open_d')}</div>
       <ol class="steps"><li>${t('step1')}</li><li>${t('step2')}</li><li>${t('step3')}</li><li>${t('step4')}</li></ol></div>`;
   }
+  // "Model 1" saved by an English session reads "نموذج 1" in Arabic (display only; renamed models keep their names)
+  function modelLabel(n) { const m = /^(?:Model|نموذج) (\d+)$/.exec(n || ''); return m ? t('model') + ' ' + m[1] : n; }
 
   // ------------------------------------------------------ indicator list
   function owners() {
@@ -308,21 +313,34 @@
   function renderIndicators() {
     const el = $('#indlist'), q = ($('#indsearch').value || '').toLowerCase();
     if (!S.ds) { el.innerHTML = `<p class="note">${t('no_data')}</p>`; return; }
-    const own = owners();
-    el.innerHTML = S.ds.names.map((n, j) => {
-      if (!isNumVar(j) || (q && !n.toLowerCase().includes(q))) return '';
-      const sel = S.selCols.includes(n);
-      return `<li draggable="true" data-col="${esc(n)}" class="${sel ? 'sel' : ''}${own[n] ? ' used' : ''}" tabindex="0"><span>${esc(n)}</span>${own[n] ? `<small>${esc(own[n].join(', '))}</small>` : ''}</li>`;
-    }).join('');
+    const own = owners(), vis = S.ds.names.map((n, j) => ({ n, j })).filter(x => isNumVar(x.j) && (!q || x.n.toLowerCase().includes(q)));
+    const li = ({ n }) => `<li draggable="true" data-col="${esc(n)}" class="${S.selCols.includes(n) ? 'sel' : ''}${own[n] ? ' used' : ''}" tabindex="0"><span>${esc(n)}</span>${own[n] && own[n].length > 1 ? `<small>${esc(own[n].join(', '))}</small>` : ''}</li>`;
+    const free = vis.filter(x => !own[x.n]), groups = editor.model.constructs.map(c => ({ c, items: vis.filter(x => own[x.n] && own[x.n][0] === c.name) })).filter(g => g.items.length);
+    const head = (txt, n, cls) => `<li class="ihead${cls ? ' ' + cls : ''}" aria-hidden="true">${esc(txt)} <span>${n}</span></li>`;
+    el.innerHTML = (free.length ? head(t('ind_free'), free.length, 'free') + free.map(li).join('') : '') +
+      groups.map(g => head(g.c.name, g.items.length) + g.items.map(li).join('')).join('') || `<p class="note">${t('no_match')}</p>`;
   }
 
   // ------------------------------------------------------ properties panel
+  // The analysis path (data -> model -> measurement -> significance -> report), with one button for the next step
+  function freshFor(r) { return !!r && sig(r.meta.model) === sig(editor.model) && r.meta.dataVer === S.dataVer; }
+  function workflowHTML(errs) {
+    const m = editor.model, pls = freshFor(S.results.pls) || freshFor(S.results.plsc), boot = freshFor(S.results.bootstrap);
+    const steps = [
+      { k: 'data', done: !!S.ds, btn: S.ds ? null : `<button class="primary" data-act="import">${t('import_csv')}</button>` },
+      { k: 'model', done: !!S.ds && m.constructs.length > 1 && m.paths.length > 0 && !errs.length },
+      { k: 'measure', done: pls, btn: `<button class="primary" data-run="pls">${t('wf_run_pls')}</button>` },
+      { k: 'struct', done: boot, btn: `<button class="primary" data-run="bootstrap">${t('wf_run_boot')}</button>` },
+      { k: 'report', done: false, btn: `<button class="primary" data-act="wfreport">${t('wf_report_btn')}</button>` }];
+    const cur = steps.findIndex(x => !x.done);
+    return `<div class="wf"><h3>${t('wf_title')}</h3><ol>${steps.map((x, i) => `<li class="${x.done ? 'done' : i === cur ? 'cur' : 'todo'}"><span class="wfn" aria-hidden="true">${x.done ? '✓' : i + 1}</span><div><b>${t('wf_' + x.k)}</b>${i === cur ? `<p class="note">${t('wf_' + x.k + '_hint')}</p>${x.btn || ''}` : ''}</div></li>`).join('')}</ol></div>`;
+  }
   function renderProps() {
     const el = $('#props'), s = editor.sel, m = editor.model;
     editor._elSnap = false;
     if (!s) {
       const errs = S.ds ? E.validate(m, S.ds) : [];
-      el.innerHTML = `<h3>${t('model')}</h3><p class="note">${t('model_summary', { c: m.constructs.length, p: m.paths.length, i: m.interactions.length })}</p>
+      el.innerHTML = workflowHTML(errs) + `<h3>${t('model')}</h3><p class="note">${t('model_summary', { c: m.constructs.length, p: m.paths.length, i: m.interactions.length })}</p>
         ${errs.length ? `<ul class="errs">${errs.map(e => `<li>${esc(errText(e))}</li>`).join('')}</ul>` : (m.constructs.length ? `<p class="ok">${t('model_ok')}</p>` : '')}
         <p class="note">${t('hint_editor')}</p><button data-act="prefix">${t('auto_prefix')}</button>`;
       return;
@@ -372,7 +390,7 @@
 
   // ------------------------------------------------------------- analyses
   const TASKS = {
-    pls: { doc: 'pls', title: 'an_pls', fields: ['scheme', 'missing', 'maxIter', 'consistent', 'weightVar', 'interMethod'] },
+    pls: { doc: 'pls', title: 'an_pls', fields: ['scheme', 'missing', 'maxIter', 'weightVar', 'interMethod'] },
     plsc: { doc: 'plsc', title: 'an_plsc', task: 'pls', fields: ['scheme', 'missing', 'maxIter', 'weightVar', 'interMethod'], preset: { consistent: true } },
     bootstrap: { doc: 'bootstrap', title: 'an_bootstrap', fields: ['samples', 'ci', 'test', 'alpha', 'seed', 'scheme', 'missing', 'consistent', 'weightVar', 'interMethod'] },
     blindfolding: { doc: 'blindfolding', title: 'an_blindfolding', fields: ['distance', 'scheme', 'missing'] },
@@ -576,8 +594,7 @@
       S.results[kind] = r; S.current = kind; S.section = null; S.cmp = null;
       S.history.unshift({ id: Date.now(), label: t(TASKS[kind].title) + ' · ' + r.meta.modelName + ' · ' + new Date().toLocaleTimeString(), r }); if (S.history.length > 30) S.history.pop();
       if (['pls', 'plsc', 'bootstrap', 'cbsem'].includes(kind)) applyOverlay(kind);
-      setView('results');
-      toast(t('done', { s: (r.meta.ms / 1000).toFixed(1) }), 'good');
+      setView('results'); pushRecent(kind);
     } catch (e) {
       const msg = e.details ? e.details.map(errText).join(' · ') : t('err_' + e.error) !== 'err_' + e.error ? t('err_' + e.error) : (e.error || String(e));
       toast(t('failed') + ': ' + msg, 'bad');
@@ -830,7 +847,7 @@
     const sec = (title, rows) => `<h3>${esc(t(title))}</h3>` + rows.map(r => row(r[0], r[1])).join('');
     $('#kblist').innerHTML =
       sec('kb_general', [['Ctrl+Z', 'kb_undo'], ['Ctrl+Y / Ctrl+Shift+Z', 'kb_redo'], ['Ctrl+S', 'kb_save'], ['Ctrl+O', 'kb_open'], ['Ctrl+I', 'kb_import'], ['Alt+N', 'kb_new'],
-        ['Alt+1…4', 'kb_views'], ['Ctrl+Enter', 'kb_run'], ['Ctrl+Shift+Enter', 'kb_boot'], ['F1 / ?', 'kb_help']]) +
+        ['Alt+1…4', 'kb_views'], ['Ctrl+K', 'kb_calc'], ['Ctrl+Enter', 'kb_run'], ['Ctrl+Shift+Enter', 'kb_boot'], ['F1 / ?', 'kb_help']]) +
       sec('kb_model_sec', [['V', 'kb_select'], ['C', 'kb_construct'], ['P', 'kb_path'], ['M', 'kb_mod'], ['N', 'kb_note'], ['L', 'kb_layout'], ['+ / -', 'kb_zoom'], ['0', 'kb_fit'],
         ['R', 'kb_overlay'], ['←↑→↓', 'kb_nudge'], ['Tab / Shift+Tab', 'kb_cycle'], ['Delete', 'kb_delete'], ['Esc', 'kb_esc']]) +
       sec('kb_data_sec', [['Ctrl+Z', 'dv_a_undo'], ['Ctrl+Y', 'dv_a_redo'], ['Ctrl+X', 'dv_a_cut'], ['Ctrl+C', 'dv_a_copy'], ['Ctrl+V', 'dv_a_paste'], ['Ctrl+D', 'dv_a_filldown'],
@@ -869,12 +886,15 @@
     return h;
   }
   function metaLine(r) {
-    const m = r.meta; if (m.kind === 'cmp') return `<p class="meta">${t('compare_reports')}</p>`; let s = `<p class="meta">${esc(t(TASKS[m.kind].title))}${m.modelName ? ' · ' + esc(m.modelName) : ''} · ${new Date(m.time).toLocaleString(S.lang === 'ar' ? 'ar' : 'en')} · ${t('done', { s: (m.ms / 1000).toFixed(1) })}`;
+    const m = r.meta; if (m.kind === 'cmp') return `<p class="meta">${t('compare_reports')}</p>`;
+    const bd = x => `<bdi>${x}</bdi>`, parts = [esc(t(TASKS[m.kind].title))];
+    if (m.modelName) parts.push(esc(modelLabel(m.modelName)));
+    parts.push(esc(new Date(m.time).toLocaleString(S.lang === 'ar' ? 'ar' : 'en')), esc(t('done', { s: (m.ms / 1000).toFixed(1) })));
     const b = r.kind === 'bootstrap' ? r.base : r;
-    if (b && b.kind === 'pls') s += ` · N = ${b.n} · ${t('iterations')}: ${b.iterations}${b.converged ? '' : ' ⚠ ' + t('not_converged')}`;
-    if (sig(m.model) !== sig(editor.model) || (m.dataVer !== undefined && m.dataVer !== S.dataVer)) s += ` · <span class="warn">${t('stale')}</span>`;
-    if (S.data && S.data.filter && m.dataVer === S.dataVer) s += ` · ${esc(t('dv_filtered_n', { n: S.ds.n, all: S.data.n }))}`;
-    return s + '</p>';
+    if (b && b.kind === 'pls') { parts.push('N = ' + b.n, esc(t('iterations')) + ': ' + b.iterations); if (!b.converged) parts.push('<span class="warn">⚠ ' + esc(t('not_converged')) + '</span>'); }
+    if (sig(m.model) !== sig(editor.model) || (m.dataVer !== undefined && m.dataVer !== S.dataVer)) parts.push(`<span class="warn">${t('stale')}</span>`);
+    if (S.data && S.data.filter && m.dataVer === S.dataVer) parts.push(esc(t('dv_filtered_n', { n: S.ds.n, all: S.data.n })));
+    return `<p class="meta">${parts.map(bd).join(' · ')}</p>`;
   }
   const sec = (group, id, title, html) => ({ group, id, title, html });
   // structural signature: ignores positions so moving a node does not invalidate results
@@ -922,6 +942,7 @@
     const has = (i, j) => r.pred[j].includes(i);
     const endo = N.map((_, j) => j).filter(j => r.pred[j].length);
     const real = N.map((_, j) => j).filter(j => !r.isInter[j]);
+    if (r.meta) s.push(sec('g_final', 'hyp', t('hyp_title'), () => hypCard(r, bootMatch(r))));
     // path coefficients
     s.push(sec('g_final', 'paths', t('path_coefs'), () => {
       const items = []; N.forEach((n, j) => r.pred[j].forEach(i => items.push({ label: N[i] + ' → ' + n, value: r.paths[j][i] })));
@@ -995,6 +1016,28 @@
     return s;
   }
 
+  // Hypotheses (SmartPLS "final results" style): one row per path with beta, t, p, CI, f² and the decision
+  function bootMatch(r) {
+    const b = S.results.bootstrap, im = x => (x.meta && x.meta.settings && x.meta.settings.interMethod) || 'twostage';
+    return b && r.meta && sig(b.meta.model) === sig(r.meta.model) && b.meta.dataVer === r.meta.dataVer && !!b.settings.consistent === !!r.settings.consistent && im(b) === im(r) ? b : null;
+  }
+  function hypCard(r, b) {
+    const N = r.constructs, alpha = b ? b.alpha : 0.05, lab = b ? (b.ci === 'bca' ? 'BCa ' : '') : '';
+    const lo = b ? ((b.alpha / 2) * 100).toFixed(1) + '%' : '', hi = b ? ((1 - b.alpha / 2) * 100).toFixed(1) + '%' : '';
+    const size = v => !isFinite(v) ? '' : v >= 0.35 ? t('eff_large') : v >= 0.15 ? t('eff_medium') : v >= 0.02 ? t('eff_small') : t('eff_none');
+    const rows = []; let k = 0;
+    N.forEach((to, j) => r.pred[j].forEach(i => {
+      const x = b ? b.rows.find(q => q.key === 'path|' + N[i] + ' -> ' + to) : null, f2 = r.f2[i] ? r.f2[i][j] : NaN;
+      const row = ['H' + (++k), N[i] + ' → ' + to, f(r.paths[j][i])];
+      if (b) row.push(x ? f(x.t) : '', x ? cell(fp(x.p) + ' ' + stars(x.p), x.p < alpha ? 'good' : '', x.p) : '', x ? f(x.lo) : '', x ? f(x.hi) : '');
+      row.push(f(f2), size(f2), b ? (x && x.p < alpha ? cell(t('hyp_yes'), 'good') : cell(t('hyp_no'), 'bad')) : cell(t('needs_boot'), 'muted'));
+      rows.push(row);
+    }));
+    const head = ['', t('relationship'), 'β'].concat(b ? ['T', 'P', lab + lo, lab + hi] : []).concat(['f²', t('effect_size'), t('decision')]);
+    return card(t('hyp_title'), table(head, rows, { title: 'hypotheses' }) + (b ? '' : `<p><button class="primary" data-act="runboot">${t('wf_run_boot')}</button></p>`),
+      { note: b ? t('hyp_note', { a: alpha, test: t('opt_' + b.test) }) : t('hyp_note_noboot'), doc: b ? 'bootstrap' : 'f2' });
+  }
+
   const GROUPS = ['path', 'total', 'indirect', 'specific', 'loading', 'weight', 'r2', 'r2adj', 'f2', 'htmt', 'alpha', 'rhoA', 'rhoC', 'ave', 'fit'];
   function bootSections(r) {
     const s = [], hiLabel = r.ci === 'bca' ? 'BCa' : t('percentile');
@@ -1008,7 +1051,8 @@
         return card(t('bg_' + g), tbl + `<div id="drawbox" class="note">${t('click_row_hist')}</div>` + ciChart(rows, g), { note: (g === 'htmt' ? t('htmt_boot_note') : t('boot_note', { b: r.samples, f: r.failed, test: t('opt_' + r.test) })), doc: r.ci === 'bca' ? 'bca' : 'bootstrap' });
       }));
     });
-    s.unshift(sec('g_final', 'b_writeup', t('writeup'), () => card(t('assessment'), checklistHTML(assessment(r.base, r)), { note: t('assessment_note') }) + card(t('writeup'), `<div class="writeup" id="writeup">${writeup(r)}</div><button class="mini" data-act="copywriteup">${t('copy')}</button>`, { note: t('writeup_note') })));
+    s.unshift(sec('g_final', 'b_hyp', t('hyp_title'), () => hypCard(r.base, r)));
+    s.splice(1, 0, sec('g_final', 'b_writeup', t('writeup'), () => card(t('assessment'), checklistHTML(assessment(r.base, r)), { note: t('assessment_note') }) + card(t('writeup'), `<div class="writeup" id="writeup">${writeup(r)}</div><button class="mini" data-act="copywriteup">${t('copy')}</button>`, { note: t('writeup_note') })));
     s.push(sec('g_data', 'b_info', t('algorithm'), () => card(t('algorithm'), table([t('setting'), t('value')], [[t('f_samples'), r.samples], [t('failed_samples'), r.failed], [t('f_ci'), t('opt_' + r.ci)], [t('f_test'), t('opt_' + r.test)], [t('f_alpha'), r.alpha], [t('f_seed'), r.meta.opts.seed], ['PLSc', r.settings.consistent ? t('yes') : t('no')], ['N', r.n]], { title: 'bootstrap_settings' }))));
     s.push(sec('g_data', 'b_base', t('base_estimates'), () => `<p class="note">${t('base_note')}</p>` + plsSections(r.base).filter(x => ['rel', 'htmt', 'fit', 'r2'].includes(x.id)).map(x => x.html()).join('')));
     return s;
@@ -1385,7 +1429,7 @@
   function renderModelTabs() {
     const el = $('#modeltabs'); if (!el) return;
     if (!S.models.length) S.models = [{ name: t('model') + ' 1', model: editor.model }];
-    el.innerHTML = S.models.map((m, i) => `<span class="mtab${i === S.cur ? ' on' : ''}"><button data-mtab="${i}" title="${esc(t('rename_hint'))}">${esc(m.name)}</button>${S.models.length > 1 ? `<button class="x" data-mdel="${i}" aria-label="${esc(t('delete'))}">×</button>` : ''}</span>`).join('') + `<button class="mini" data-act="mnew" title="${esc(t('new_model'))}">＋ ${t('new_model')}</button>`;
+    el.innerHTML = S.models.map((m, i) => `<span class="mtab${i === S.cur ? ' on' : ''}"><button data-mtab="${i}" title="${esc(t('rename_hint'))}">${esc(modelLabel(m.name))}</button>${S.models.length > 1 ? `<button class="x" data-mdel="${i}" title="${esc(t('close_model'))}" aria-label="${esc(t('close_model'))}">×</button>` : ''}</span>`).join('') + `<button class="mini" data-act="mnew" title="${esc(t('new_model'))}">＋ ${t('new_model')}</button>`;
   }
   function useModel(i) {
     syncModel(); S.cur = i; editor.history = []; editor.setModel(S.models[i].model); editor._fitted = false;
@@ -1862,8 +1906,45 @@
 
   // ------------------------------------------------------------ views
   // plugin analyses join the Calculate menu under their own headings
+  const RECENT = 'babpls.recent';
+  function pushRecent(kind) { try { const a = JSON.parse(localStorage.getItem(RECENT) || '[]').filter(k => k !== kind); a.unshift(kind); localStorage.setItem(RECENT, JSON.stringify(a.slice(0, 5))); } catch (e) { /* no storage */ } }
+  function openCalc() {
+    const m = $('#calcmenu'), q = $('#calcq'); let rec = [];
+    try { rec = JSON.parse(localStorage.getItem(RECENT) || '[]').filter(k => TASKS[k]); } catch (e) { /* no storage */ }
+    $('#calcrecent').innerHTML = rec.length ? `<h5>${t('recent')}</h5>` + rec.map(k => `<button data-run="${k}">${esc(t(TASKS[k].title))}</button>`).join('') : '';
+    m.style.top = Math.round($('#calcbtn').getBoundingClientRect().bottom + 6) + 'px';
+    q.value = ''; filterCalc(); m.hidden = false; q.focus();
+  }
+  // extra search words (Arabic and English) for analyses whose titles do not contain the everyday term
+  const CALC_KW = {
+    pls: 'sem معادلات هيكلية نموذج مسار path model', plsc: 'consistent متسقة', bootstrap: 'دلالة احصائية significance p value t قيمة فرضيات hypotheses',
+    blindfolding: 'q2 predictive relevance تنبؤ', predict: 'تنبؤ prediction', cvpat: 'تنبؤ prediction', ipma: 'اهمية اداء importance performance',
+    mga: 'مجموعات groups مقارنة multigroup', cbsem: 'cfa تحليل عاملي توكيدي confirmatory factor amos', cbsemmg: 'ثبات القياس invariance مجموعات',
+    regression: 'انحدار regression ols', logistic: 'انحدار لوجستي', samplesize: 'حجم العينة sample size power قوة',
+    hayes: 'وساطة وسيط معدل تعديل تفاعل اثر غير مباشر mediation mediator moderation moderator interaction indirect conditional process hayes',
+    amos_sem: 'cfa تحليل عاملي توكيدي confirmatory factor sem', amos_mg: 'ثبات القياس invariance مجموعات', amos_lgm: 'نمو growth طولي longitudinal',
+    st_desc: 'وصفي متوسط انحراف معياري mean sd descriptive', st_normality: 'طبيعية normality shapiro توزيع',
+    st_ttest_one: 't test اختبار ت', st_ttest_ind: 't test اختبار ت مستقلتين independent', st_ttest_paired: 't test اختبار ت مترابطتين paired',
+    st_anova: 'anova تحليل التباين', st_ancova: 'ancova مصاحب covariate', st_rmanova: 'قياسات متكررة repeated', st_manova: 'manova متعدد',
+    st2_corr: 'ارتباط بيرسون سبيرمان correlation pearson spearman', st2_linreg: 'انحدار regression هرمي', st2_crosstab: 'كاي chi square جداول توافق contingency',
+    st2_rel: 'ثبات الفا كرونباخ reliability cronbach alpha omega', st2_efa: 'عاملي استكشافي efa factor', st2_pca: 'مكونات رئيسة pca', st2_meta: 'تحليل بعدي meta analysis'
+  };
+  function filterCalc() {
+    const norm = x => String(x).toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+    const words = norm($('#calcq').value.trim()).split(/\s+/).filter(Boolean);
+    $('#calcrecent').hidden = words.length > 0;
+    let any = false, head = null, headHas = false;
+    $$('#calclist > *').forEach(el => {
+      if (el.tagName === 'H5') { if (head) head.hidden = !headHas; head = el; headHas = false; return; }
+      const k = el.dataset.i, hay = norm([el.textContent, I18N.en[k], I18N.ar[k], el.dataset.run, CALC_KW[el.dataset.run] || ''].join(' '));
+      el.hidden = !words.every(w => hay.includes(w)); if (!el.hidden) { any = true; headHas = true; }
+    });
+    if (head) head.hidden = !headHas;
+    // the first group has no heading: hide nothing there
+    $('#calcnone').hidden = any;
+  }
   function buildPluginMenu() {
-    const m = $('#calcmenu'); if (!m || m.dataset.plugins) return; m.dataset.plugins = '1';
+    const m = $('#calclist'); if (!m || m.dataset.plugins) return; m.dataset.plugins = '1';
     PLUGINS.forEach(p => (p.menu || []).forEach(g => {
       const h = document.createElement('h5'); h.dataset.i = g.group; m.appendChild(h);
       g.items.forEach(k => { const b = document.createElement('button'); b.dataset.run = k; b.dataset.i = TASKS[k].title; m.appendChild(b); });
@@ -1998,7 +2079,7 @@
     });
     $('#projfile').addEventListener('change', e => { const fl = e.target.files[0]; if (!fl) return; readFile(fl, txt => { try { loadProject(JSON.parse(txt)); toast(t('project_loaded'), 'good'); autosave(); } catch (err) { toast(t('bad_project'), 'bad'); } }); e.target.value = ''; });
     $('#pname').addEventListener('change', e => { S.name = e.target.value.trim() || 'Untitled'; autosave(); });
-    $('#lang').addEventListener('click', () => { S.lang = S.lang === 'ar' ? 'en' : 'ar'; prefs(true); refreshAll(); });
+    $('#lang').addEventListener('click', () => { S.lang = S.lang === 'ar' ? 'en' : 'ar'; prefs(true); refreshAll(); renderResBar(); });
     $('#theme').addEventListener('click', () => { S.theme = { auto: 'dark', dark: 'light', light: 'auto' }[S.theme]; applyTheme(); prefs(true); toast(t('theme_' + S.theme)); });
     $('#indsearch').addEventListener('input', renderIndicators);
     $('#cancelrun').addEventListener('click', cancelRun);
@@ -2014,8 +2095,27 @@
     $('#covfile').addEventListener('change', e => { const fl = e.target.files[0]; if (!fl) return; e.target.value = ''; readFile(fl, txt => importCovMatrix(txt, fl.name)); });
     $('#runcancel').addEventListener('click', () => $('#rundlg').close());
     const menu = $('#calcmenu');
-    $('#calcbtn').addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; });
+    $('#calcbtn').addEventListener('click', e => { e.stopPropagation(); if (menu.hidden) openCalc(); else menu.hidden = true; });
     document.addEventListener('click', e => { if (!e.target.closest('#calcmenu')) menu.hidden = true; });
+    $('#calcq').addEventListener('input', filterCalc);
+    $('#calcq').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); const b = $$('#calclist button[data-run]').find(x => !x.hidden); if (b) b.click(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); const b = $$('#calcmenu button[data-run]').find(x => !x.hidden && x.offsetParent); if (b) b.focus(); }
+      else if (e.key === 'Escape') menu.hidden = true;
+    });
+    menu.addEventListener('keydown', e => {
+      if (!['ArrowDown', 'ArrowUp'].includes(e.key) || !e.target.matches('button[data-run]')) return;
+      e.preventDefault(); const bs = $$('#calcmenu button[data-run]').filter(x => !x.hidden && x.offsetParent), i = bs.indexOf(e.target);
+      const nx = bs[i + (e.key === 'ArrowDown' ? 1 : -1)]; if (nx) nx.focus(); else if (e.key === 'ArrowUp') $('#calcq').focus();
+    });
+    // drop-down menus (File, image export): one open at a time, closed by an outside click, Escape or choosing an item
+    const closeDD = () => $$('[data-dd]').forEach(b => { const m = $('#' + b.dataset.dd); if (m) m.hidden = true; b.setAttribute('aria-expanded', 'false'); });
+    $$('[data-dd]').forEach(b => b.addEventListener('click', e => {
+      e.stopPropagation(); const m = $('#' + b.dataset.dd), open = m.hidden; closeDD(); m.hidden = !open; b.setAttribute('aria-expanded', String(open));
+      if (open) { const f = m.querySelector('button'); if (f) f.focus(); }
+    }));
+    document.addEventListener('click', e => { if (!e.target.closest('.ddmenu') || e.target.closest('.ddmenu button')) closeDD(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDD(); });
 
     // indicator list: selection + drag
     const list = $('#indlist'); let anchor = null;
@@ -2040,7 +2140,7 @@
       if (b.dataset.run) { $('#calcmenu').hidden = true; openRun(b.dataset.run); }
       if (b.dataset.kind) { S.cmp = null; S.current = b.dataset.kind; S.section = null; renderResults(); if (['pls', 'plsc', 'bootstrap', 'cbsem'].includes(S.current)) applyOverlay(S.current); }
       if (b.dataset.mtab !== undefined) { const i = +b.dataset.mtab; if (i === S.cur && e.detail === 2) { const nm = window.prompt(t('rename_model'), S.models[i].name); if (nm && nm.trim()) { S.models[i].name = nm.trim(); renderModelTabs(); autosave(); } } else if (i !== S.cur) useModel(i); }
-      if (b.dataset.mdel !== undefined) { const i = +b.dataset.mdel; if (S.models.length > 1 && confirm(t('confirm_delete_model', { m: S.models[i].name }))) { syncModel(); S.models.splice(i, 1); S.cur = Math.max(0, Math.min(S.cur - (i < S.cur ? 1 : 0), S.models.length - 1)); editor.setModel(S.models[S.cur].model); renderModelTabs(); autosave(); } }
+      if (b.dataset.mdel !== undefined) { const i = +b.dataset.mdel; if (S.models.length > 1 && confirm(t('confirm_delete_model', { m: modelLabel(S.models[i].name) }))) { syncModel(); S.models.splice(i, 1); S.cur = Math.max(0, Math.min(S.cur - (i < S.cur ? 1 : 0), S.models.length - 1)); editor.setModel(S.models[S.cur].model); renderModelTabs(); autosave(); } }
       if (b.dataset.help) { S.help = b.dataset.help; renderHelp(); $('#helpout').scrollTop = 0; }
       if (b.dataset.info) { e.preventDefault(); openInfo(b.dataset.info, b); return; }
       if (b.dataset.doc) { closeInfo(); openDoc(b.dataset.doc); }
@@ -2064,6 +2164,7 @@
         case 'gundo': doUndo(false); break;
         case 'gredo': doUndo(true); break;
         case 'keys': openKeys(); break;
+        case 'wfreport': { const k = ['bootstrap', 'pls', 'plsc'].find(x => freshFor(S.results[x])); if (k) { S.current = k; S.cmp = null; exportReport(); } break; }
         case 'delete': editor.removeSelected(); break;
         case 'layout': editor.autoLayout(); break;
         case 'zin': editor.zoom(1.2); break;
@@ -2119,6 +2220,7 @@
       if (e.altKey && !ctrl && /^[1-4]$/.test(e.key)) { e.preventDefault(); const v = ['data', 'model', 'results', 'help'][+e.key - 1], b = $(`.tabs [data-view="${v}"]`); if (b) b.click(); return; }
       if (e.altKey && !ctrl && k === 'n') { e.preventDefault(); clickAct('new'); return; }
       if (e.key === 'F1' || (e.key === '?' && !inField)) { e.preventDefault(); openKeys(); return; }
+      if (ctrl && !e.altKey && k === 'k') { e.preventDefault(); e.stopPropagation(); openCalc(); return; }
       if (inField) return;
       if (ctrl && !e.altKey && k === 'i') { e.preventDefault(); clickAct('import'); return; }
       // undo / redo: the data editor handles its own keys; here the model (or a hint in Results/Help)

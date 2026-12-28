@@ -126,6 +126,13 @@
     cs.forEach(c => d(c.id, new Set()));
     const layers = {}; cs.forEach(c => { (layers[depth[c.id]] = layers[depth[c.id]] || []).push(c); });
     const maxD = Math.max(...Object.keys(layers).map(Number));
+    // order each layer by the mean position of its neighbours (barycentre sweeps), which removes most crossings
+    const pos = {}, P = this.model.paths, idx = () => Object.values(layers).forEach(arr => arr.forEach((c, i) => { pos[c.id] = i - (arr.length - 1) / 2; }));
+    const bary = (c, nb) => { const v = nb.filter(id => pos[id] !== undefined).map(id => pos[id]); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : pos[c.id]; };
+    const sweep = (cols, nbOf) => cols.forEach(k => { const arr = layers[k]; if (!arr || arr.length < 2) return; const b = new Map(arr.map(c => [c, bary(c, nbOf(c))])); arr.sort((x, y) => b.get(x) - b.get(y)); idx(); });
+    const preds = c => P.filter(p => p.to === c.id).map(p => p.from), succs = c => P.filter(p => p.from === c.id).map(p => p.to);
+    const fwd = Array.from({ length: maxD }, (_, i) => i + 1), back = Array.from({ length: maxD }, (_, i) => maxD - 1 - i);
+    idx(); for (let it = 0; it < 3; it++) { sweep(fwd, preds); sweep(back, succs); }
     Object.entries(layers).forEach(([k, arr]) => {
       const col = Number(k);
       arr.forEach((c, i) => {
@@ -144,10 +151,10 @@
   // ------------------------------------------------------------ appearance
   // Empty colour = follow the app theme (CSS variables), so light/dark mode keeps working.
   const STYLE_DEFAULTS = {
-    font: 'system', lvShape: 'circle', lvW: 66, lvH: 66, lvFill: '#2f8cf0', lvStroke: '#2f8cf0', lvText: '#ffffff', lvFont: 12.5, lvBold: true, lvStrokeW: 1.6,
-    indShape: 'rect', indW: 70, indH: 22, indFill: '#fff36b', indStroke: '#e3d43c', indText: '#1f1f1f', indFont: 11,
+    font: 'system', lvShape: 'circle', lvW: 66, lvH: 66, lvFill: '#2f8cf0', lvStroke: '#2f8cf0', lvText: '#ffffff', lvFont: 14, lvBold: true, lvStrokeW: 1.6,
+    indShape: 'rect', indW: 70, indH: 22, indFill: '#fff36b', indStroke: '#e3d43c', indText: '#1f1f1f', indFont: 12,
     pathColor: '', pathW: 1.8, pathStyle: 'solid', outerColor: '', outerW: 1.1,
-    interFill: '', interStroke: '', labelFont: 11, showOuter: true, showR2: true, modStyle: 'line'
+    interFill: '', interStroke: '', labelFont: 12, showOuter: true, showR2: true, modStyle: 'line'
   };
   // The look before 0.11.1 (theme colours, ellipses, interaction terms drawn as nodes).
   const THEME_LOOK = { lvShape: 'ellipse', lvW: 108, lvH: 60, lvFill: '', lvStroke: '', lvText: '', indFill: '', indStroke: '', indText: '', modStyle: 'node' };

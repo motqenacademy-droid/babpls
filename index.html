@@ -17,11 +17,20 @@
   <div class="brand"><img src="assets/logo.svg" alt="" width="28" height="28"><b>BabPls</b></div>
   <input id="pname" class="pname" value="Untitled" aria-label="Project name">
   <div class="tbar">
-    <button data-act="new" data-i="new"></button>
-    <button data-act="open" data-i="open"></button>
-    <button data-act="save" data-i="save"></button>
-    <button data-act="import" data-i="import_csv"></button>
-    <button data-act="example" data-i="example"></button>
+    <div class="dd">
+      <button id="filebtn" data-dd="filemenu" aria-haspopup="menu" aria-expanded="false"><span data-i="file_menu"></span> ▾</button>
+      <div id="filemenu" class="menu ddmenu" role="menu" hidden>
+        <button data-act="new" role="menuitem"><span data-i="new"></span><kbd>Alt+N</kbd></button>
+        <button data-act="open" role="menuitem"><span data-i="open"></span><kbd>Ctrl+O</kbd></button>
+        <button data-act="save" role="menuitem"><span data-i="save"></span><kbd>Ctrl+S</kbd></button>
+        <hr>
+        <button data-act="import" role="menuitem"><span data-i="import_csv"></span><kbd>Ctrl+I</kbd></button>
+        <button data-act="covimport" role="menuitem"><span data-i="import_cov"></span></button>
+        <hr>
+        <button data-act="example" role="menuitem"><span data-i="load_example"></span></button>
+        <button data-act="examples" role="menuitem"><span data-i="examples_gallery"></span></button>
+      </div>
+    </div>
   </div>
   <div class="tbar undobar">
     <button id="gundo" data-act="gundo" data-it="undo" disabled>↶ <span data-i="dv_a_undo"></span></button>
@@ -30,8 +39,8 @@
   </div>
   <span class="grow"></span>
   <button id="installbtn" class="primary" hidden>⤓ <span data-i="install_app"></span></button>
-  <a id="dlapp" class="btn" href="https://github.com/motqenacademy-droid/babpls/releases/latest" target="_blank" rel="noopener">⬇ <span data-i="desktop_app"></span></a>
-  <button id="theme" class="icon" data-it="theme">◐</button>
+  <a id="dlapp" class="btn quiet" href="https://github.com/motqenacademy-droid/babpls/releases/latest" target="_blank" rel="noopener">⬇ <span data-i="desktop_app"></span></a>
+  <button id="theme" class="icon" data-it="theme"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1.7a6.3 6.3 0 0 1 0 12.6z" fill="currentColor"/></svg></button>
   <button id="lang"></button>
 </header>
 
@@ -44,30 +53,35 @@
   <div class="calc">
     <button id="calcbtn" class="primary" data-i="calculate"></button>
     <div id="calcmenu" class="menu" hidden>
-      <button data-run="pls" data-i="an_pls"></button>
-      <button data-run="plsc" data-i="an_plsc"></button>
-      <button data-run="bootstrap" data-i="an_bootstrap"></button>
-      <button data-run="cca" data-i="an_cca"></button>
-      <button data-run="blindfolding" data-i="an_blindfolding"></button>
-      <button data-run="predict" data-i="an_predict"></button>
-      <button data-run="cvpat" data-i="an_cvpat"></button>
-      <button data-run="ipma" data-i="an_ipma"></button>
-      <button data-run="mga" data-i="an_mga"></button>
-      <button data-run="nca" data-i="an_nca"></button>
-      <h5 data-i="menu_more"></h5>
-      <button data-run="cta" data-i="an_cta"></button>
-      <button data-run="copula" data-i="an_copula"></button>
-      <button data-run="fimix" data-i="an_fimix"></button>
-      <button data-run="pos" data-i="an_pos"></button>
-      <button data-run="compare" data-i="an_compare"></button>
-      <h5 data-i="menu_cb"></h5>
-      <button data-run="cbsem" data-i="an_cbsem"></button>
-      <button data-run="cbsemmg" data-i="an_cbsemmg"></button>
-      <button data-run="gsca" data-i="an_gsca"></button>
-      <button data-run="regression" data-i="an_regression"></button>
-      <button data-run="logistic" data-i="an_logistic"></button>
-      <h5 data-i="menu_plan"></h5>
-      <button data-run="samplesize" data-i="an_samplesize"></button>
+      <div class="calcsearch"><input id="calcq" type="search" data-ip="calc_search" autocomplete="off" aria-label="Search analyses"><span class="note" data-i="calc_hint"></span></div>
+      <div id="calcrecent"></div>
+      <div id="calclist">
+        <button data-run="pls" data-i="an_pls"></button>
+        <button data-run="plsc" data-i="an_plsc"></button>
+        <button data-run="bootstrap" data-i="an_bootstrap"></button>
+        <button data-run="cca" data-i="an_cca"></button>
+        <button data-run="blindfolding" data-i="an_blindfolding"></button>
+        <button data-run="predict" data-i="an_predict"></button>
+        <button data-run="cvpat" data-i="an_cvpat"></button>
+        <button data-run="ipma" data-i="an_ipma"></button>
+        <button data-run="mga" data-i="an_mga"></button>
+        <button data-run="nca" data-i="an_nca"></button>
+        <h5 data-i="menu_more"></h5>
+        <button data-run="cta" data-i="an_cta"></button>
+        <button data-run="copula" data-i="an_copula"></button>
+        <button data-run="fimix" data-i="an_fimix"></button>
+        <button data-run="pos" data-i="an_pos"></button>
+        <button data-run="compare" data-i="an_compare"></button>
+        <h5 data-i="menu_cb"></h5>
+        <button data-run="cbsem" data-i="an_cbsem"></button>
+        <button data-run="cbsemmg" data-i="an_cbsemmg"></button>
+        <button data-run="gsca" data-i="an_gsca"></button>
+        <button data-run="regression" data-i="an_regression"></button>
+        <button data-run="logistic" data-i="an_logistic"></button>
+        <h5 data-i="menu_plan"></h5>
+        <button data-run="samplesize" data-i="an_samplesize"></button>
+      </div>
+      <p id="calcnone" class="note" data-i="no_match" hidden></p>
     </div>
   </div>
 </nav>
@@ -90,8 +104,6 @@
         <button data-tool="path" data-it="tool_path">→ <span data-i="path"></span></button>
         <button data-act="modtool" data-it="tool_mod">⊕ <span data-i="mod_btn"></span></button>
         <span class="sep"></span>
-        <button class="icon" data-act="undo" data-it="undo">↶</button>
-        <button class="icon" data-act="redo" data-it="redo">↷</button>
         <button class="icon" data-act="delete" data-it="delete">🗑</button>
         <span class="sep"></span>
         <button data-act="layout" data-i="layout"></button>
@@ -100,9 +112,14 @@
         <button class="icon" data-act="fit" data-it="fit">⤢</button>
         <span class="sep"></span>
         <button data-act="overlay" class="on" data-i="show_results"></button>
-        <button data-act="style">🎨 <span data-i="appearance"></span></button>
-        <button data-act="modelimg" data-it="export_svg">SVG</button>
-        <button data-act="modelpng" data-it="export_png">PNG</button>
+        <button data-act="style" data-it="appearance">🎨</button>
+        <div class="dd">
+          <button id="imgbtn" data-dd="imgmenu" aria-haspopup="menu" aria-expanded="false">⤓ <span data-i="export_image"></span> ▾</button>
+          <div id="imgmenu" class="menu ddmenu" role="menu" hidden>
+            <button data-act="modelimg" role="menuitem"><span data-i="export_svg"></span></button>
+            <button data-act="modelpng" role="menuitem"><span data-i="export_png"></span></button>
+          </div>
+        </div>
       </div>
       <div id="resbar" class="resbar" hidden>
         <b data-i="ov_title"></b>
