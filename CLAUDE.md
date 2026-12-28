@@ -10,7 +10,7 @@ BabPls (اسمه السابق YouPls حتى 0.7.0) برنامج مجاني مف�
 
 - الموقع: https://motqenacademy-droid.github.io/babpls/ (GitHub Pages من `main` عبر `pages.yml`)
 - المستودع: https://github.com/motqenacademy-droid/babpls (عام). التنزيلات: صفحة Releases.
-- الإصدار الحالي: **0.12.0**.
+- الإصدار الحالي: **0.12.1**.
 
 ## أين يوجد ماذا
 | المسار | المسؤولية |

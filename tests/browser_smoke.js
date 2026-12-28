@@ -90,6 +90,24 @@ const URL = process.env.BABPLS_URL || 'http://127.0.0.1:8765/index.html';
   for (let k = 0; k < 3; k++) await p.click('[data-act=undo]'); // note text, note, error covariance
   if (await p.locator('#canvas g.ecov').count()) throw new Error('undo did not remove the error covariance');
   console.log('ok diagram results bar and moderation dialog');
+  // keyboard: nudge, undo/redo by keys and header buttons, tools, views, shortcuts sheet
+  const lvx = () => p.evaluate(() => window.BabPls.editor.model.constructs.find(c => c.name === 'Loyalty').x);
+  const lb = await p.locator('#canvas g.lv', { hasText: 'Loyalty' }).first().boundingBox();
+  await p.mouse.click(lb.x + lb.width / 2, lb.y + lb.height / 2);
+  const x0 = await lvx(); await p.keyboard.press('ArrowRight'); await p.keyboard.press('ArrowRight');
+  if (await lvx() !== x0 + 20) throw new Error('arrow keys did not move the construct');
+  if (await p.$eval('#gundo', b => b.disabled)) throw new Error('header undo disabled after an edit');
+  await p.keyboard.press('Control+z'); if (await lvx() !== x0) throw new Error('Ctrl+Z did not undo the nudges in one step');
+  await p.keyboard.press('Control+y'); if (await lvx() !== x0 + 20) throw new Error('Ctrl+Y did not redo');
+  await p.click('#gundo'); if (await lvx() !== x0) throw new Error('header undo button did not undo');
+  await p.keyboard.press('c'); if (await p.evaluate(() => window.BabPls.editor.tool) !== 'construct') throw new Error('C did not pick the construct tool');
+  await p.keyboard.press('Escape'); if (await p.evaluate(() => window.BabPls.editor.tool) !== 'select') throw new Error('Escape did not return to select');
+  await p.keyboard.press('F1'); if (!(await p.$eval('#kbdlg', d => d.open))) throw new Error('F1 did not open the shortcuts');
+  if (await p.locator('#kblist kbd').count() < 30) throw new Error('shortcuts sheet incomplete');
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('Alt+1'); if (await p.$eval('#dataview', e => e.hidden)) throw new Error('Alt+1 did not open Data');
+  await p.keyboard.press('Alt+2'); if (await p.$eval('#modelview', e => e.hidden)) throw new Error('Alt+2 did not open Model');
+  console.log('ok keyboard shortcuts and undo');
   // example gallery: every guide's "Run this analysis" button opens the dialog with the described settings
   const small = { samples: '100', permutations: '50', bootSamples: '50', reps: '2', starts: '3', cbBoot: '0' };
   const guides = await p.evaluate(() => window.YP_EXAMPLES.map(e => [e.id, e.analyses.length]));

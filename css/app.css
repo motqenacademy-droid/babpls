@@ -422,3 +422,11 @@ dialog.dvdlg menu { align-items: center; }
 dialog.dvdlg:not([open]) { display: none; }
 dialog.dvdlg[open]:not(:modal) { position: fixed; top: 70px; z-index: 50; }
 .dvstatus .dvnote { color: var(--accent); font-weight: 600; }
+
+/* undo / redo in the header and the keyboard-shortcuts sheet */
+.undobar button:disabled { opacity: .45; cursor: default; }
+.kblist { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 28px; max-height: 65vh; overflow: auto; }
+.kblist:focus { outline: none; }
+.kblist h3 { grid-column: 1 / -1; margin: 12px 0 2px; font-size: 1rem; }
+.kblist .kb { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.kblist kbd { font: 12px ui-monospace, monospace; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--bg2, transparent); white-space: nowrap; direction: ltr; unicode-bidi: isolate; }

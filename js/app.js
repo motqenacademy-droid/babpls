@@ -243,6 +243,7 @@
     autosave();
     if (S.view === 'model') { renderIndicators(); renderProps(); }
     if (!o.keepView && S.view === 'data' && DV) DV.refresh();
+    updUndo();
   }
   // per-column descriptives, cached by column (a cell edit recomputes one column only)
   const DESC = new WeakMap();
@@ -801,6 +802,40 @@
     low.forEach(c => { const [from, to] = type === 'rf' ? [c.id, h.id] : [h.id, c.id]; if (!M.paths.some(p => p.from === from && p.to === to)) M.paths.push({ id: window.YPEditor.newId('p'), from, to }); });
     editor.sel = { type: 'construct', id: h.id }; editor.changed(); renderProps();
     toast(t('hoc_done'), 'good'); return true;
+  }
+  // ------------------------------------------------- undo / redo and keyboard shortcuts
+  // The header buttons undo in the open tab: the data editor's own history on Data, the diagram's on Model.
+  function clickAct(a) { const b = document.querySelector(`[data-act="${a}"]`); if (b && !b.disabled) b.click(); }
+  function undoState() {
+    if (S.view === 'data') { const st = DV && DV.state, ok = !!S.data && !S.data.readOnly; return { u: !!(ok && st && st.undo.length), r: !!(ok && st && st.redo.length) }; }
+    if (S.view === 'model') return { u: editor.history.length > 0, r: editor.future.length > 0 };
+    return { u: false, r: false };
+  }
+  function updUndo() {
+    const s = undoState();
+    [['#gundo', s.u], ['#gredo', s.r]].forEach(([q, on]) => { const b = $(q); if (b) b.disabled = !on; });
+    const m = { u: editor.history.length > 0, r: editor.future.length > 0 };
+    $$('.etools [data-act=undo]').forEach(b => { b.disabled = !m.u; }); $$('.etools [data-act=redo]').forEach(b => { b.disabled = !m.r; });
+  }
+  function doUndo(redo) {
+    if (S.view === 'data' && DV) redo ? DV.redo() : DV.undo();
+    else if (S.view === 'model') redo ? editor.redo() : editor.undo();
+    else toast(t('kb_nothing'), 'bad');
+    updUndo();
+  }
+  function openKeys() {
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform || ''), C = mac ? '⌘' : 'Ctrl', A = mac ? '⌥' : 'Alt';
+    const kb = s => s.split(' / ').map(x => x.split(/\+(?=.)/).map(q => `<kbd>${esc(q.replace('Ctrl', C).replace('Alt', A))}</kbd>`).join('+')).join(' / ');
+    const row = (keys, lbl) => `<div class="kb"><span>${esc(t(lbl))}</span><span>${kb(keys)}</span></div>`;
+    const sec = (title, rows) => `<h3>${esc(t(title))}</h3>` + rows.map(r => row(r[0], r[1])).join('');
+    $('#kblist').innerHTML =
+      sec('kb_general', [['Ctrl+Z', 'kb_undo'], ['Ctrl+Y / Ctrl+Shift+Z', 'kb_redo'], ['Ctrl+S', 'kb_save'], ['Ctrl+O', 'kb_open'], ['Ctrl+I', 'kb_import'], ['Alt+N', 'kb_new'],
+        ['Alt+1…4', 'kb_views'], ['Ctrl+Enter', 'kb_run'], ['Ctrl+Shift+Enter', 'kb_boot'], ['F1 / ?', 'kb_help']]) +
+      sec('kb_model_sec', [['V', 'kb_select'], ['C', 'kb_construct'], ['P', 'kb_path'], ['M', 'kb_mod'], ['N', 'kb_note'], ['L', 'kb_layout'], ['+ / -', 'kb_zoom'], ['0', 'kb_fit'],
+        ['R', 'kb_overlay'], ['←↑→↓', 'kb_nudge'], ['Tab / Shift+Tab', 'kb_cycle'], ['Delete', 'kb_delete'], ['Esc', 'kb_esc']]) +
+      sec('kb_data_sec', [['Ctrl+Z', 'dv_a_undo'], ['Ctrl+Y', 'dv_a_redo'], ['Ctrl+X', 'dv_a_cut'], ['Ctrl+C', 'dv_a_copy'], ['Ctrl+V', 'dv_a_paste'], ['Ctrl+D', 'dv_a_filldown'],
+        ['Delete', 'dv_a_clear'], ['Ctrl+F', 'dv_a_find'], ['Ctrl+G', 'dv_a_goto']]);
+    $('#kbdlg').showModal();
   }
   function addQuadratic(pth) {
     if (editor.model.interactions.some(i => i.x === pth.from && i.m === pth.from && i.y === pth.to)) return;
@@ -1842,13 +1877,14 @@
     if (v === 'model') { renderModelTabs(); renderIndicators(); renderProps(); requestAnimationFrame(() => { if (!editor._fitted && editor.model.constructs.length) { editor.fit(); editor._fitted = true; } }); }
     if (v === 'results') renderResults();
     if (v === 'help') renderHelp();
+    updUndo();
   }
   function refreshAll() { applyLang(); setView(S.view); }
 
   // ------------------------------------------------------------ editor
   const editor = new window.YPEditor($('#canvas'), {
     // re-apply results to the diagram if the structure still matches them (e.g. after undoing a colour change)
-    change: () => { renderProps(); renderIndicators(); autosave(); if (['pls', 'plsc', 'bootstrap', 'cbsem'].includes(S.current) && S.results[S.current]) applyOverlay(S.current); },
+    change: () => { renderProps(); renderIndicators(); autosave(); updUndo(); if (['pls', 'plsc', 'bootstrap', 'cbsem'].includes(S.current) && S.results[S.current]) applyOverlay(S.current); },
     select: () => renderProps(),
     render: () => { },
     tool: tl => $$('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === tl)),
@@ -2023,8 +2059,11 @@
         case 'open': $('#projfile').click(); break;
         case 'save': download(slug(S.name) + '.babpls.json', JSON.stringify(projectJSON(true)), 'application/json'); break;
         case 'new': if (confirm(t('confirm_new'))) { S.name = 'Untitled'; $('#pname').value = S.name; S.data = null; S.ds = null; S.dataVer++; if (DV) DV.reset(); S.results = {}; S.history = []; S.fromMatrix = null; editor.history = []; editor.setModel(null); S.models = [{ name: t('model') + ' 1', model: editor.model }]; S.cur = 0; renderModelTabs(); try { localStorage.removeItem(STORE); } catch (e) { } setView('data'); } break;
-        case 'undo': editor.undo(); break;
-        case 'redo': editor.redo(); break;
+        case 'undo': editor.undo(); updUndo(); break;
+        case 'redo': editor.redo(); updUndo(); break;
+        case 'gundo': doUndo(false); break;
+        case 'gredo': doUndo(true); break;
+        case 'keys': openKeys(); break;
         case 'delete': editor.removeSelected(); break;
         case 'layout': editor.autoLayout(); break;
         case 'zin': editor.zoom(1.2); break;
@@ -2068,13 +2107,59 @@
         numberOutput($('#secout'));
       }
     });
+    // Keyboard shortcuts (listed in the F1 sheet, openKeys). Text fields keep their own keys; open dialogs too.
+    let lastNudge = 0;
     document.addEventListener('keydown', e => {
-      if (e.target.closest('input,select,textarea') || S.view !== 'model') return;
-      if ((e.key === 'Delete' || e.key === 'Backspace') && editor.sel) { e.preventDefault(); editor.removeSelected(); }
-      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? editor.redo() : editor.undo(); }
-      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); editor.redo(); }
-      else if (e.key === 'Escape') editor.setTool('select');
-      else if (!e.ctrlKey && !e.metaKey && !e.altKey) { const k = e.key.toLowerCase(); if (k === 'v') editor.setTool('select'); if (k === 'c') editor.setTool('construct'); if (k === 'p') editor.setTool('path'); }
+      const ctrl = e.ctrlKey || e.metaKey, k = (e.key || '').toLowerCase(), tg = e.target;
+      const inField = tg && tg.closest && tg.closest('input,select,textarea,[contenteditable="true"],[contenteditable=""]');
+      if (document.querySelector('dialog[open]')) return;
+      // everywhere
+      if (ctrl && !e.altKey && !e.shiftKey && (k === 's' || k === 'o')) { e.preventDefault(); clickAct(k === 's' ? 'save' : 'open'); return; }
+      if (ctrl && e.key === 'Enter' && !inField) { e.preventDefault(); openRun(e.shiftKey ? 'bootstrap' : 'pls'); return; }
+      if (e.altKey && !ctrl && /^[1-4]$/.test(e.key)) { e.preventDefault(); const v = ['data', 'model', 'results', 'help'][+e.key - 1], b = $(`.tabs [data-view="${v}"]`); if (b) b.click(); return; }
+      if (e.altKey && !ctrl && k === 'n') { e.preventDefault(); clickAct('new'); return; }
+      if (e.key === 'F1' || (e.key === '?' && !inField)) { e.preventDefault(); openKeys(); return; }
+      if (inField) return;
+      if (ctrl && !e.altKey && k === 'i') { e.preventDefault(); clickAct('import'); return; }
+      // undo / redo: the data editor handles its own keys; here the model (or a hint in Results/Help)
+      if (ctrl && (k === 'z' || k === 'y')) {
+        if (S.view === 'data') return;
+        e.preventDefault(); doUndo(k === 'y' || e.shiftKey); return;
+      }
+      if (S.view !== 'model' || ctrl || e.altKey) return;
+      const sel = editor.sel, M = editor.model;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); editor.removeSelected(); return; }
+      if (e.key === 'Escape') { editor.setTool('select'); if (sel) editor.select(null); return; }
+      if (e.key.startsWith('Arrow') && sel && ['construct', 'inter', 'note'].includes(sel.type)) {
+        e.preventDefault();
+        const step = e.shiftKey ? 50 : 10, dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        const o = sel.type === 'note' ? (M.notes || []).find(n => n.id === sel.id) : editor.byId(sel.id); if (!o) return;
+        if (Date.now() - lastNudge > 800) editor.snapshot(); // one undo step for a burst of nudges
+        lastNudge = Date.now();
+        if (sel.type === 'inter') { o.px += dx; o.py += dy; } else { o.x += dx; o.y += dy; }
+        editor.render(); if (editor.hooks.change) editor.hooks.change(true); return;
+      }
+      if (e.key === 'Tab' && M.constructs.length && (tg === document.body || (tg.closest && tg.closest('#canvas')))) {
+        e.preventDefault();
+        const cs = M.constructs, at = sel && sel.type === 'construct' ? cs.findIndex(c => c.id === sel.id) : -1;
+        const nx = at < 0 ? (e.shiftKey ? cs.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + cs.length) % cs.length;
+        editor.select({ type: 'construct', id: cs[nx].id }); renderProps(); return;
+      }
+      if (e.shiftKey && !['+', '?'].includes(e.key)) return;
+      switch (e.key === '+' || e.key === '=' ? '+' : k) {
+        case 'v': editor.setTool('select'); break;
+        case 'c': editor.setTool('construct'); break;
+        case 'p': editor.setTool('path'); break;
+        case 'm': clickAct('modtool'); break;
+        case 'l': clickAct('layout'); break;
+        case 'r': clickAct('overlay'); break;
+        case 'n': { const r = editor.svg.getBoundingClientRect(), pt = editor.toModel({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }); editor.addNote(Math.round(pt.x), Math.round(pt.y), ''); focusNote(); break; }
+        case '+': editor.zoom(1.2); break;
+        case '-': editor.zoom(1 / 1.2); break;
+        case '0': editor.fit(); break;
+        default: return;
+      }
+      e.preventDefault();
     });
     window.addEventListener('resize', () => editor.render());
   }

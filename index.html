@@ -23,6 +23,11 @@
     <button data-act="import" data-i="import_csv"></button>
     <button data-act="example" data-i="example"></button>
   </div>
+  <div class="tbar undobar">
+    <button id="gundo" data-act="gundo" data-it="undo" disabled>↶ <span data-i="dv_a_undo"></span></button>
+    <button id="gredo" data-act="gredo" data-it="redo" disabled>↷ <span data-i="dv_a_redo"></span></button>
+    <button class="icon" data-act="keys" data-it="kb_title">⌨</button>
+  </div>
   <span class="grow"></span>
   <button id="installbtn" class="primary" hidden>⤓ <span data-i="install_app"></span></button>
   <a id="dlapp" class="btn" href="https://github.com/motqenacademy-droid/babpls/releases/latest" target="_blank" rel="noopener">⬇ <span data-i="desktop_app"></span></a>
@@ -123,6 +128,14 @@
 
 <div id="busy" class="busy" hidden><span id="busytext"></span><div class="prog"><div id="busybar"></div></div><button id="cancelrun" data-i="cancel"></button></div>
 <div id="toasts" aria-live="polite"></div>
+
+<dialog id="kbdlg" class="wide">
+  <form method="dialog">
+    <h2 data-i="kb_title"></h2>
+    <div id="kblist" class="kblist"></div>
+    <menu><button class="primary" data-i="kb_close"></button></menu>
+  </form>
+</dialog>
 
 <dialog id="rundlg">
   <form method="dialog">
