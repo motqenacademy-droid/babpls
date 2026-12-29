@@ -124,6 +124,12 @@ const URL = process.env.BABPLS_URL || 'http://127.0.0.1:8765/index.html';
   await p.click('[data-view=model]'); await p.mouse.click(cvb.x + 8, cvb.y + 8);
   if (await p.locator('#props .wf li.done').count() < 4) throw new Error('analysis steps do not show the finished steps');
   console.log('ok analysis finder, hypotheses and analysis steps');
+  // SmartPLS 4 parity: HTMT2, RMS_theta and the indicator descriptives in the PLS-SEM report
+  await p.click('[data-view=results]'); await p.click('.restabs [data-kind=pls]');
+  await p.click('[data-sec=htmt]'); if (!(await p.$eval('#secout', e => /HTMT2/.test(e.textContent)))) throw new Error('HTMT2 missing');
+  await p.click('[data-sec=fit]'); if (!(await p.$eval('#secout', e => /RMS_theta\s*\.\d/.test(e.textContent)))) throw new Error('RMS_theta missing');
+  await p.click('[data-sec=desc]'); if (await p.locator('#secout tbody tr').count() < 10) throw new Error('indicator descriptives missing');
+  console.log('ok HTMT2, RMS_theta and indicator descriptives');
   // example gallery: every guide's "Run this analysis" button opens the dialog with the described settings
   const small = { samples: '100', permutations: '50', bootSamples: '50', reps: '2', starts: '3', cbBoot: '0' };
   const guides = await p.evaluate(() => window.YP_EXAMPLES.map(e => [e.id, e.analyses.length]));

@@ -190,7 +190,7 @@
     }) + sig;
   }
   const STAT_RE = /^(t|T|z|F|df|Δdf|N|n|#|K|EN|lnL|MI|EPC|AIC|BIC|HQ|SSO|SSE)$|χ²|f²|HTMT|VIF|AIC|BIC|RMSE(?!A)|MAE/;
-  const BOUND_RE = /(^|[^A-Za-z])(r|R²|R2|CFI|RMSEA|SRMR|GFI|AGFI|NFI|AVE|CR|AUC)(?![A-Za-z0-9])|Q²|[αβρωη]/;
+  const BOUND_RE = /(^|[^A-Za-z])(r|R²|R2|CFI|RMSEA|SRMR|RMS_theta|GFI|AGFI|NFI|AVE|CR|AUC)(?![A-Za-z0-9])|Q²|[αβρωη]/;
   function colKind(h, extra) {
     h = String(h === null || h === undefined ? '' : h).trim();
     if (!h || /^P\(/.test(h)) return '';

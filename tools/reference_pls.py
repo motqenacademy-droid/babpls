@@ -79,6 +79,47 @@ def pls(rows, model, scheme='path', modes=None):
             for i, bi in zip(pred, b):
                 out['paths'][C[i]['name'] + ' -> ' + c['name']] = float(bi)
             out['r2'][c['name']] = float(b @ R[pred, j])
+    # HTMT2: geometric means of absolute indicator correlations (Roemer, Schuberth & Henseler, 2021)
+    Xall = np.column_stack(X); off = np.cumsum([0] + [x.shape[1] for x in X])
+    Rx = np.abs(np.corrcoef(Xall, rowvar=False))
+    def gmean(v): return float(np.exp(np.mean(np.log(v))))
+    mono = [gmean(Rx[off[j]:off[j + 1], off[j]:off[j + 1]][np.triu_indices(off[j + 1] - off[j], 1)]) for j in range(J)]
+    out['htmt2'] = {}
+    for i in range(J):
+        for j in range(i + 1, J):
+            het = gmean(Rx[off[i]:off[i + 1], off[j]:off[j + 1]].ravel())
+            out['htmt2'][C[i]['name'] + ' <-> ' + C[j]['name']] = het / np.sqrt(mono[i] * mono[j])
+    # RMS_theta: outer residual covariances between indicators of different (reflective) blocks
+    if not modes:
+        E = np.column_stack([X[j][:, k] - np.corrcoef(X[j][:, k], Y[:, j])[0, 1] * Y[:, j] for j in range(J) for k in range(X[j].shape[1])])
+        blk = np.concatenate([[j] * X[j].shape[1] for j in range(J)])
+        T = E.T @ E / (n - 1)
+        a, b = np.triu_indices(len(blk), 1); keep = blk[a] != blk[b]
+        out['rms_theta'] = float(np.sqrt(np.mean(T[a[keep], b[keep]] ** 2)))
+    return out
+
+
+def descriptives(rows, model):
+    from math import erf, sqrt, exp
+    used = []
+    for c in model['constructs']:
+        for i in c['indicators']:
+            if i not in used: used.append(i)
+    out = {}
+    for ind in used:
+        x = np.sort(np.array([float(r[ind]) for r in rows])); n = len(x)
+        m = x.mean(); s = x.std(ddof=1); d = x - m
+        m2, m3, m4 = (d ** 2).mean(), (d ** 3).mean(), (d ** 4).mean()
+        g1 = m3 / m2 ** 1.5; g2 = m4 / m2 ** 2 - 3
+        z = (x - m) / s; Phi = np.array([0.5 * (1 + erf(v / sqrt(2))) for v in z])
+        w = 1 / (12 * n) + np.sum((Phi - (2 * np.arange(1, n + 1) - 1) / (2 * n)) ** 2); ww = w * (1 + 0.5 / n)
+        if ww < 0.0275: p = 1 - exp(-13.953 + 775.5 * ww - 12542.61 * ww ** 2)
+        elif ww < 0.051: p = 1 - exp(-5.903 + 179.546 * ww - 1515.29 * ww ** 2)
+        elif ww < 0.092: p = exp(0.886 - 31.62 * ww + 10.897 * ww ** 2)
+        elif ww < 1.1: p = exp(1.111 - 34.242 * ww + 12.832 * ww ** 2)
+        else: p = 7.37e-10  # nortest::cvm.test reports this floor beyond W* = 1.1
+        out[ind] = {'mean': m, 'median': float(np.median(x)), 'sd': s, 'skewness': g1 * np.sqrt(n * (n - 1)) / (n - 2),
+                    'kurtosis': ((n + 1) * g2 + 6) * (n - 1) / ((n - 2) * (n - 3)), 'cvm': float(w), 'cvmP': float(min(1, max(0, p)))}
     return out
 
 
@@ -89,5 +130,6 @@ if __name__ == '__main__':
         'centroid_A': pls(rows, model, 'centroid'),
         'factor_A': pls(rows, model, 'factor'),
         'path_ValueB': pls(rows, model, 'path', {'Value': 'B'}),
+        'descriptives': descriptives(rows, model),
     }
     json.dump(res, sys.stdout, indent=1)

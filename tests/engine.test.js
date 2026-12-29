@@ -177,3 +177,16 @@ test('moderation: product-indicator and orthogonalising methods equal an explici
   const b = m => { const r = E.runPLS(mk(cols), model, { interMethod: m }); return r.paths[r.constructs.indexOf('Y')][r.constructs.indexOf('X x W')]; };
   ['twostage', 'product', 'orthogonal'].forEach(m => assert.ok(b(m) > 0.1 && b(m) < 0.4, m + ' interaction ' + b(m)));
 });
+
+test('HTMT2, RMS_theta and indicator descriptives match the NumPy reference', () => {
+  const r = E.runPLS(ds, baseModel(), { missing: 'casewise', tol: 1e-12 });
+  for (const [k, v] of Object.entries(ref.path_A.htmt2)) {
+    const [a, b] = k.split(' <-> ').map(n => r.constructs.indexOf(n));
+    close(r.htmt2[a][b], v, 1e-6, 'HTMT2 ' + k);
+  }
+  close(r.fit.estimated.rmsTheta, ref.path_A.rms_theta, 1e-6, 'RMS_theta');
+  r.descriptives.forEach(d => {
+    const x = ref.descriptives[d.indicator];
+    ['mean', 'median', 'sd', 'skewness', 'kurtosis', 'cvm', 'cvmP'].forEach(k => close(d[k], x[k], 1e-9, `${k} ${d.indicator}`));
+  });
+});

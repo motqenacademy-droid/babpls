@@ -10,7 +10,7 @@ BabPls (اسمه السابق YouPls حتى 0.7.0) برنامج مجاني مف�
 
 - الموقع: https://motqenacademy-droid.github.io/babpls/ (GitHub Pages من `main` عبر `pages.yml`)
 - المستودع: https://github.com/motqenacademy-droid/babpls (عام). التنزيلات: صفحة Releases.
-- الإصدار الحالي: **0.13.0**.
+- الإصدار الحالي: **0.13.1**.
 
 ## أين يوجد ماذا
 | المسار | المسؤولية |
@@ -42,7 +42,7 @@ BabPls (اسمه السابق YouPls حتى 0.7.0) برنامج مجاني مف�
 
 ## الأوامر
 ```bash
-npm test                                   # كل اختبارات Node (176) — يجب أن تنجح قبل أي التزام
+npm test                                   # كل اختبارات Node (177) — يجب أن تنجح قبل أي التزام
 python3 -m http.server 8765                # تشغيل التطبيق محلياً: http://127.0.0.1:8765/
 node tests/browser_smoke.js                # (والخادم السابق يعمل) يشغّل كل التحليلات وكل أمثلة المعرض في Chromium
 node tools/make_examples.js                # يعيد توليد examples/*.csv و js/example-data.js

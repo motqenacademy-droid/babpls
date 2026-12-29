@@ -985,7 +985,8 @@
     }));
     s.push(sec('g_quality', 'htmt', 'HTMT', () => {
       const n = real.map(j => N[j]), M = real.map(i => real.map(j => r.htmt[i][j]));
-      return card(t('htmt'), chart(C.heatmap(n, n, M, { lower: true, hideDiag: true, threshold: 0.85, min: 0, max: 1, title: 'HTMT' }), 'htmt') + matrixTable(n, n, M, { skip: (i, j) => j >= i, cls: v => v >= 0.9 ? 'bad' : v >= 0.85 ? 'warn' : 'good', title: 'htmt' }), { note: t('htmt_note'), doc: 'htmt' });
+      return card(t('htmt'), chart(C.heatmap(n, n, M, { lower: true, hideDiag: true, threshold: 0.85, min: 0, max: 1, title: 'HTMT' }), 'htmt') + matrixTable(n, n, M, { skip: (i, j) => j >= i, cls: v => v >= 0.9 ? 'bad' : v >= 0.85 ? 'warn' : 'good', title: 'htmt' }), { note: t('htmt_note'), doc: 'htmt' }) +
+        (r.htmt2 ? card('HTMT2', matrixTable(n, n, real.map(i => real.map(j => r.htmt2[i][j])), { skip: (i, j) => j >= i, cls: v => v >= 0.9 ? 'bad' : v >= 0.85 ? 'warn' : 'good', title: 'htmt2' }), { note: t('htmt2_note'), doc: 'htmt' }) : '');
     }));
     s.push(sec('g_quality', 'fl', t('fornell'), () => {
       const n = real.map(j => N[j]), M = real.map(i => real.map(j => r.fornell[i][j]));
@@ -1003,7 +1004,7 @@
     }));
     s.push(sec('g_quality', 'fit', t('model_fit'), () => {
       const a = r.fit.saturated, b = r.fit.estimated;
-      const rows = [['SRMR', cell(f(a.srmr), a.srmr > 0.08 ? 'warn' : 'good', a.srmr), f(b.srmr)], ['d_ULS', f(a.dULS), f(b.dULS)], ['d_G', f(a.dG), f(b.dG)], ['Chi²', f(a.chi2), f(b.chi2)], ['NFI', f(a.nfi), f(b.nfi)], ['GoF', f(r.gof), '']];
+      const rows = [['SRMR', cell(f(a.srmr), a.srmr > 0.08 ? 'warn' : 'good', a.srmr), f(b.srmr)], ['d_ULS', f(a.dULS), f(b.dULS)], ['d_G', f(a.dG), f(b.dG)], ['Chi²', f(a.chi2), f(b.chi2)], ['NFI', f(a.nfi), f(b.nfi)], ['RMS_theta', '', isFinite(b.rmsTheta) ? cell(f(b.rmsTheta), b.rmsTheta > 0.12 ? 'warn' : 'good', b.rmsTheta) : '–'], ['GoF', f(r.gof), '']];
       return card(t('model_fit'), table(['', t('saturated'), t('estimated')], rows, { title: 'fit' }), { note: t('fit_note'), doc: 'fit' }) +
         card(t('selection'), table([t('construct'), 'AIC', 'BIC', 'HQ'], r.selection.map(x => [x.construct, f(x.aic), f(x.bic), f(x.hq)]), { title: 'selection' }), { note: t('selection_note'), doc: 'ic' });
     }));
@@ -1012,6 +1013,8 @@
       const rows = r.scores[0].map((_, i) => [String(r.rows[i] + 1)].concat(r.scores.map(sc => f(sc[i], 4))));
       return card(t('lv_scores'), `<button data-act="addscores">＋ ${t('add_scores')}</button>` + table(['#'].concat(N), rows, { title: 'lv_scores' }));
     }));
+    if (r.descriptives) s.push(sec('g_data', 'desc', t('ind_desc'), () => card(t('ind_desc'), table([t('indicator'), 'N', t('n_missing'), t('mean'), t('median'), t('min'), t('max'), t('sd'), t('kurtosis'), t('skewness'), 'CvM', 'P'],
+      r.descriptives.map(x => [x.indicator, String(x.n), String(x.missing), f(x.mean), f(x.median), f(x.min), f(x.max), f(x.sd), cell(f(x.kurtosis), Math.abs(x.kurtosis) > 2 ? 'warn' : '', x.kurtosis), cell(f(x.skewness), Math.abs(x.skewness) > 2 ? 'warn' : '', x.skewness), f(x.cvm), fp(x.cvmP)]), { title: 'ind_desc', names: true }), { note: t('ind_desc_note') })));
     s.push(sec('g_data', 'algo', t('algorithm'), () => card(t('algorithm'), table([t('setting'), t('value')], [[t('f_scheme'), t('opt_' + r.settings.scheme)], [t('f_missing'), t('opt_' + r.settings.missing)], [t('f_maxIter'), r.settings.maxIter], [t('stop_criterion'), r.settings.tol], [t('iterations'), r.iterations], [t('converged'), r.converged ? t('yes') : t('no')], ['PLSc', r.settings.consistent ? t('yes') : t('no')], ['N', r.n]], { title: 'algorithm' }))));
     return s;
   }

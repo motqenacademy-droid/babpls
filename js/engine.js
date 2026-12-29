@@ -569,6 +569,59 @@
     return H;
   }
 
+  // HTMT2 (Roemer, Schuberth & Henseler, 2021): geometric instead of arithmetic means of the absolute correlations
+  function htmt2(fit, spec) {
+    const Z = fit.Z, n1 = fit.n - 1, J = spec.J;
+    const lr = (a, b) => Math.log(Math.abs(dot(Z[a], Z[b]) / n1));
+    const mono = spec.lv.map(l => {
+      const k = l.idx.length; if (k < 2) return 0;
+      let s = 0, c = 0; for (let a = 0; a < k; a++) for (let b = a + 1; b < k; b++) { s += lr(l.idx[a], l.idx[b]); c++; }
+      return s / c;
+    });
+    const H = zeros(J, J);
+    for (let i = 0; i < J; i++) for (let j = i + 1; j < J; j++) {
+      let s = 0, c = 0; for (const a of spec.lv[i].idx) for (const b of spec.lv[j].idx) { s += lr(a, b); c++; }
+      H[i][j] = H[j][i] = Math.exp(s / c - (mono[i] + mono[j]) / 2);
+    }
+    return H;
+  }
+
+  // RMS_theta (Lohmöller, 1989; Henseler et al., 2014): root mean square of the covariances between the outer-model
+  // residuals of indicators of different reflective constructs
+  function rmsTheta(fit, spec) {
+    const n1 = fit.n - 1, res = [];
+    spec.lv.forEach((l, j) => { if (l.mode !== 'A' || l.inter) return; l.idx.forEach((k, q) => res.push({ j, e: Float64Array.from(fit.Z[k], (z, t) => z - fit.L[j][q] * fit.Y[j][t]) })); });
+    let ss = 0, c = 0;
+    for (let a = 0; a < res.length; a++) for (let b = a + 1; b < res.length; b++) if (res[a].j !== res[b].j) { const v = dot(res[a].e, res[b].e) / n1; ss += v * v; c++; }
+    return c ? Math.sqrt(ss / c) : NaN;
+  }
+
+  // Cramér-von Mises normality test with estimated mean and SD (Stephens' modification and p-value, as in R nortest::cvm.test)
+  function cvmTest(v) {
+    const x = Array.from(v).sort((a, b) => a - b), n = x.length;
+    if (n < 8) return { w: NaN, p: NaN };
+    const m = mean(x), s = sd(x, m);
+    if (!(s > 0)) return { w: NaN, p: NaN };
+    let w = 1 / (12 * n);
+    x.forEach((xi, i) => { const d = pnorm((xi - m) / s) - (2 * i + 1) / (2 * n); w += d * d; });
+    const ww = w * (1 + 0.5 / n);
+    const p = ww < 0.0275 ? 1 - Math.exp(-13.953 + 775.5 * ww - 12542.61 * ww * ww) : ww < 0.051 ? 1 - Math.exp(-5.903 + 179.546 * ww - 1515.29 * ww * ww) : ww < 0.092 ? Math.exp(0.886 - 31.62 * ww + 10.897 * ww * ww) : ww < 1.1 ? Math.exp(1.111 - 34.242 * ww + 12.832 * ww * ww) : 7.37e-10;
+    return { w, p: Math.min(1, Math.max(0, p)) };
+  }
+
+  // indicator descriptives of the cases used (before missing-value treatment): as SmartPLS's "Indicator data" report
+  function indDescribe(v) {
+    const x = Array.from(v).filter(a => !isNaN(a)), n = x.length;
+    const m = mean(x), s = sd(x, m);
+    let m2 = 0, m3 = 0, m4 = 0; x.forEach(a => { const d = a - m; m2 += d * d; m3 += d * d * d; m4 += d * d * d * d; });
+    m2 /= n; m3 /= n; m4 /= n;
+    const g1 = m3 / Math.pow(m2, 1.5), g2 = m4 / (m2 * m2) - 3;
+    const skew = n > 2 ? g1 * Math.sqrt(n * (n - 1)) / (n - 2) : NaN;
+    const kurt = n > 3 ? ((n + 1) * g2 + 6) * (n - 1) / ((n - 2) * (n - 3)) : NaN;
+    const c = cvmTest(x);
+    return { n, missing: v.length - n, mean: m, median: median(x), min: Math.min(...x), max: Math.max(...x), sd: s, kurtosis: kurt, skewness: skew, cvm: c.w, cvmP: c.p };
+  }
+
   function f2(fit, spec) {
     const J = spec.J, F = zeros(J, J).map(r => r.map(() => NaN));
     for (let j = 0; j < J; j++) {
@@ -712,7 +765,9 @@
     settings = Object.assign({}, DEFAULTS, settings || {});
     const prep = prepare(ds, model, settings);
     const fit = fitFull(prep.raw, prep.spec, settings, undefined, prep.weights);
-    return report(prep, fit, settings);
+    const r = report(prep, fit, settings);
+    r.descriptives = prep.names.map(nm => { const c = ds.cols[ds.names.indexOf(nm)]; return Object.assign({ indicator: nm }, indDescribe(prep.rows.map(i => c[i]))); });
+    return r;
   }
 
   function report(prep, fit, settings) {
@@ -726,6 +781,7 @@
     const block = blockStats(fit, spec);
     const fl = fit.R.map((r, i) => r.map((v, j) => (i === j ? Math.sqrt(block[i].ave) : v)));
     const fitSat = fitIndices(fit, spec, false), fitEst = fitIndices(fit, spec, true);
+    fitEst.rmsTheta = rmsTheta(fit, spec);
     const sel = [];
     for (let j = 0; j < J; j++) {
       const k = spec.pred[j].length; if (!k) continue;
@@ -745,7 +801,7 @@
       paths: fit.B, total: fit.T, r2: fit.r2, r2adj: fit.r2adj, f2: f2(fit, spec),
       loadings: fit.L, weights: fit.w, lvCorr: fit.R,
       crossNames: allInd.map(k => indNames[k]), cross,
-      reliability: block, fornell: fl, htmt: htmt(fit, spec),
+      reliability: block, fornell: fl, htmt: htmt(fit, spec), htmt2: htmt2(fit, spec),
       outerVIF: outerVIF(fit, spec), innerVIF: innerVIF(fit, spec),
       fit: { saturated: fitSat, estimated: fitEst },
       selection: sel,
@@ -1161,7 +1217,7 @@
 
   const api = {
     rng, mean, sd, standardize, corr, corrMatrix, quantile, median, inverse, solve, jacobiEigen, cholesky, logdet, lgamma, matmul, transpose, zeros, eye, dot, olsFit, r2From,
-    tTwoTailedP, fP, pnorm, qnorm, ibeta, parseCSV, describe, validate, prepare, fitFull, collectStats,
+    tTwoTailedP, fP, pnorm, qnorm, ibeta, parseCSV, describe, indDescribe, cvmTest, htmt2, rmsTheta, validate, prepare, fitFull, collectStats,
     runPLS, bootstrap, blindfolding, plspredict, ipma, mga, nca, ncaPair, regression, splitKey, DEFAULTS, fitTest, implied, discrepancy, report
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
