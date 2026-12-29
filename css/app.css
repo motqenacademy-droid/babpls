@@ -199,6 +199,8 @@ table.grid { border-collapse: collapse; width: max-content; min-width: 100%; fon
 .ctxmenu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
 .ctxmenu .ctxhead { padding: 4px 10px 2px; font-size: .8em; color: var(--muted, #888); }
 #canvas .inter ellipse { fill: var(--good-bg); stroke: var(--c3); stroke-width: 1.6; cursor: move; }
+#canvas .band { fill: color-mix(in srgb, var(--accent) 10%, transparent); stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+#canvas.panning, #canvas.panning * { cursor: grab !important; }
 #canvas .plab rect { fill: var(--panel); stroke: var(--line); }
 #canvas .plab text { font-size: 11px; font-weight: 600; }
 #canvas .olab { font-size: 10px; fill: var(--ink); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }

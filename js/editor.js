@@ -9,7 +9,7 @@
   function Editor(svg, hooks) {
     this.svg = svg; this.hooks = hooks || {};
     this.model = { constructs: [], paths: [], interactions: [] };
-    this.tool = 'select'; this.sel = null; this.pending = null;
+    this.tool = 'select'; this.sel = null; this.multi = []; this.pending = null;
     this.view = { x: 0, y: 0, k: 1 };
     this.overlay = null; this.history = []; this.future = [];
     this._bind();
@@ -23,14 +23,54 @@
     this.model.style = this.model.style || { global: {}, el: {} };
     this.model.paths.forEach(p => { if (!p.id) p.id = newId('p'); });
     this.model.constructs.forEach((c, i) => { if (c.x === undefined) { c.x = 160 + (i % 4) * 230; c.y = 120 + Math.floor(i / 4) * 180; } c.side = c.side || 'left'; });
-    this.sel = null; this.render();
+    this.sel = null; this.multi = []; this.render();
   };
   P.snapshot = function () { this.history.push(JSON.stringify(this.model)); if (this.history.length > 80) this.history.shift(); this.future = []; };
-  P.undo = function () { if (!this.history.length) return; this.future.push(JSON.stringify(this.model)); this.model = JSON.parse(this.history.pop()); this.sel = null; this.changed(); };
-  P.redo = function () { if (!this.future.length) return; this.history.push(JSON.stringify(this.model)); this.model = JSON.parse(this.future.pop()); this.sel = null; this.changed(); };
+  P.undo = function () { if (!this.history.length) return; this.future.push(JSON.stringify(this.model)); this.model = JSON.parse(this.history.pop()); this.sel = null; this.multi = []; this.changed(); };
+  P.redo = function () { if (!this.future.length) return; this.history.push(JSON.stringify(this.model)); this.model = JSON.parse(this.future.pop()); this.sel = null; this.multi = []; this.changed(); };
   P.changed = function () { this.overlay = null; this._lastOverlay = null; this.render(); if (this.hooks.change) this.hooks.change(); };
   P.setTool = function (t) { this.tool = t; this.pending = null; this.pendingInd = null; this.svg.dataset.tool = t; this.render(); if (this.hooks.tool) this.hooks.tool(t); };
-  P.select = function (s) { this.sel = s; this.render(); if (this.hooks.select) this.hooks.select(s); };
+  // Selection: `sel` is the primary item (the properties panel shows it); `multi` holds every selected item, so several
+  // constructs, indicators, notes and moderator nodes can be moved or deleted together (Shift/Ctrl+click, rubber band, Ctrl+A).
+  const selKey = o => o.type + ':' + (o.type === 'indicator' ? o.cid + '/' + o.name : o.id);
+  P.selected = function () { return this.multi.length ? this.multi : (this.sel ? [this.sel] : []); };
+  P.isSel = function (o) { const k = selKey(o); return this.selected().some(x => selKey(x) === k); };
+  P.select = function (s, add) {
+    if (add && s) {
+      const cur = this.selected(), k = selKey(s), has = cur.some(x => selKey(x) === k);
+      this.multi = has ? cur.filter(x => selKey(x) !== k) : cur.concat([s]);
+      this.sel = has ? (this.multi[this.multi.length - 1] || null) : s;
+      if (this.multi.length < 2) this.multi = [];
+    } else { this.sel = s; this.multi = []; }
+    this.render(); if (this.hooks.select) this.hooks.select(this.sel);
+  };
+  P.setSelection = function (list) {
+    this.multi = list.length > 1 ? list.slice() : []; this.sel = list.length ? list[list.length - 1] : null;
+    this.render(); if (this.hooks.select) this.hooks.select(this.sel);
+  };
+  P.selectAll = function () {
+    const m = this.model, list = m.constructs.map(c => ({ type: 'construct', id: c.id }))
+      .concat((m.notes || []).map(n => ({ type: 'note', id: n.id })))
+      .concat(m.interactions.filter(i => this.interNode(i)).map(i => ({ type: 'inter', id: i.id })));
+    this.setSelection(list);
+  };
+  // interaction terms drawn as their own node (quadratic terms, or the "node" moderation style) can be dragged
+  P.interNode = function (it) { return this.style().modStyle === 'node' || it.x === it.m; };
+  // move every selected movable item by (dx, dy); indicators placed by hand follow their construct automatically
+  P.moveSelected = function (dx, dy) {
+    const m = this.model, moved = new Set();
+    this.selected().forEach(o => {
+      if (o.type === 'construct') { const c = this.byId(o.id); if (c) { c.x += dx; c.y += dy; moved.add(c.id); } }
+      else if (o.type === 'note') { const n = (m.notes || []).find(x => x.id === o.id); if (n) { n.x += dx; n.y += dy; } }
+      else if (o.type === 'inter') { const it = this.byId(o.id); if (it && it.px !== undefined) { it.px += dx; it.py += dy; } }
+    });
+    this.selected().forEach(o => {
+      if (o.type !== 'indicator' || moved.has(o.cid)) return;
+      const c = this.byId(o.cid); if (!c) return;
+      const p = this.indPos(c).find(q => q.name === o.name); if (!p) return;
+      c.ipos = c.ipos || {}; c.ipos[o.name] = [Math.round(p.x + dx - c.x), Math.round(p.y + dy - c.y)];
+    });
+  };
   P.byId = function (id) { return this.model.constructs.find(c => c.id === id) || this.model.interactions.find(i => i.id === id); };
 
   P.addConstruct = function (x, y, name, indicators) {
@@ -99,7 +139,12 @@
     this.snapshot(); c.indicators = c.indicators.concat(add); this.changed();
   };
   P.removeSelected = function () {
-    const s = this.sel; if (!s) return; this.snapshot();
+    const list = this.selected(); if (!list.length) return; this.snapshot();
+    list.forEach(s => this.removeOne(s));
+    this.cleanEcov();
+    this.sel = null; this.multi = []; this.changed(); if (this.hooks.select) this.hooks.select(null);
+  };
+  P.removeOne = function (s) {
     const m = this.model;
     if (s.type === 'construct') {
       m.constructs = m.constructs.filter(c => c.id !== s.id);
@@ -110,12 +155,10 @@
       m.paths = m.paths.filter(q => q.id !== s.id);
       if (p) m.interactions = m.interactions.filter(i => !(i.x === p.from && i.y === p.to));
     } else if (s.type === 'inter') m.interactions = m.interactions.filter(i => i.id !== s.id);
-    else if (s.type === 'indicator') { const c = this.byId(s.cid); if (c) c.indicators = c.indicators.filter(n => n !== s.name); }
+    else if (s.type === 'indicator') { const c = this.byId(s.cid); if (c) { c.indicators = c.indicators.filter(n => n !== s.name); if (c.ipos) delete c.ipos[s.name]; } }
     else if (s.type === 'ecov') m.ecov = (m.ecov || []).filter(e => e.id !== s.id);
     else if (s.type === 'note') m.notes = (m.notes || []).filter(n => n.id !== s.id);
-    this.cleanEcov();
     if (m.style && m.style.el && s.id) delete m.style.el[s.id];
-    this.sel = null; this.changed(); if (this.hooks.select) this.hooks.select(null);
   };
   P.autoLayout = function () {
     if (!this.model.constructs.length) return;
@@ -142,6 +185,7 @@
         c.y = 360 + (i - (arr.length - 1) / 2) * 200 + zig;
         const hasSucc = this.model.paths.some(p => p.from === c.id);
         c.side = col === 0 ? 'left' : (!hasSucc && col === maxD ? 'right' : (i % 2 ? 'bottom' : 'top'));
+        delete c.ipos;
       });
     });
     this.model.interactions.forEach(it => { const a = this.byId(it.x), b = this.byId(it.y); if (a && b) { it.px = (a.x + b.x) / 2; it.py = Math.min(a.y, b.y) - 110; } });
@@ -208,14 +252,16 @@
   P.indPos = function (c) {
     const g = this.style(), e = this.elStyle(c.id), d = this.dims(c);
     const iw = e.indW || g.indW, ih = g.indH, k = c.indicators.length, out = [];
-    const gap = ih + 6, dist = Math.max(d.rx, d.ry) + 58;
+    // indicators beside a construct sit a little further out when several of them fan out, so their loadings have room
+    const gap = ih + 6, side = k > 2 ? 40 + Math.min(30, (k - 2) * 8) : 40;
     c.indicators.forEach((n, i) => {
       const off = (i - (k - 1) / 2);
       let x = c.x, y = c.y;
-      if (c.side === 'left') { x -= d.rx + 40 + iw / 2; y += off * gap; }
-      else if (c.side === 'right') { x += d.rx + 40 + iw / 2; y += off * gap; }
+      if (c.side === 'left') { x -= d.rx + side + iw / 2; y += off * gap; }
+      else if (c.side === 'right') { x += d.rx + side + iw / 2; y += off * gap; }
       else if (c.side === 'top') { x += off * (iw + 8); y -= d.ry + 44 + ih / 2; }
       else { x += off * (iw + 8); y += d.ry + 44 + ih / 2; }
+      const hp = c.ipos && c.ipos[n]; if (hp) { x = c.x + hp[0]; y = c.y + hp[1]; }
       out.push({ name: n, x, y, w: iw, h: ih });
     });
     return out;
@@ -234,6 +280,21 @@
     const markers = {}; let mk = 0;
     const marker = color => { const c = color || 'var(--edge)'; if (!markers[c]) markers[c] = 'ah' + (mk++); return markers[c]; };
     let body = '';
+    // Label placement: every value label is put where it overlaps the fewest constructs, indicators and other labels,
+    // trying positions along its line (and beside it), so loadings and path values no longer sit on top of each other.
+    const obst = [], placed = [];
+    m.constructs.forEach(c => { const d = this.dims(c); obst.push([c.x - d.rx, c.y - d.ry, c.x + d.rx, c.y + d.ry]); if (d.circle) { const nw = Math.min(c.name.length, 16) * g.lvFont * 0.58; obst.push([c.x - nw / 2, c.y + d.ry + 2, c.x + nw / 2, c.y + d.ry + g.lvFont + 6]); } if (!c.hideInd) this.indPos(c).forEach(q => obst.push([q.x - q.w / 2, q.y - q.h / 2, q.x + q.w / 2, q.y + q.h / 2])); });
+    const ov = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]) + 2) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]) + 2); // 1px margin around each box
+    const place = (x1, y1, x2, y2, w, h, ts) => {
+      const L = Math.hypot(x2 - x1, y2 - y1) || 1, nx = -(y2 - y1) / L, ny = (x2 - x1) / L;
+      let best = null;
+      [0, h * 0.9, -h * 0.9].forEach((sh, si) => ts.forEach((t, ti) => {
+        const cx = x1 + (x2 - x1) * t + nx * sh, cy = y1 + (y2 - y1) * t + ny * sh, bx = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
+        let cost = (si ? 3 : 0) + ti * 0.5; obst.forEach(o => { cost += ov(bx, o) * 4; }); placed.forEach(o => { cost += ov(bx, o) * 6; });
+        if (!best || cost < best.cost - 1e-9) best = { cost, cx, cy, bx };
+      }));
+      placed.push(best.bx); return [best.cx, best.cy];
+    };
     // outer model
     m.constructs.forEach(c => {
       const e = this.elStyle(c.id), d = this.dims(c);
@@ -241,13 +302,13 @@
       const iFill = e.indFill || g.indFill, iStroke = e.indStroke || g.indStroke, iText = e.indText || g.indText, iFont = g.indFont, ishape = g.indShape;
       if (c.hideInd) return;
       this.indPos(c).forEach((p, q) => {
-        const isSel = sel && sel.type === 'indicator' && sel.cid === c.id && sel.name === p.name;
+        const isSel = this.isSel({ type: 'indicator', cid: c.id, name: p.name });
         const a = shapeEdge(d.shape, c.x, c.y, p.x, p.y, d.rx, d.ry), b = rectEdge(p.x, p.y, c.x, c.y, p.w, p.h);
         const [x1, y1, x2, y2] = c.mode === 'B' ? [b[0], b[1], a[0], a[1]] : [a[0], a[1], b[0], b[1]];
         body += `<line class="outer" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-end="url(#${marker(oc)})"${styleAttr({ stroke: oc, 'stroke-width': ow })}/>`;
         if (g.showOuter && o && o.outer && o.outer[c.id] && o.outer[c.id][q] !== undefined) {
-          const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
-          body += `<text class="olab" x="${mx}" y="${my - 3}" text-anchor="middle" style="font-size:${g.labelFont - 0.5}px">${esc(o.outer[c.id][q])}</text>`;
+          const lf = g.labelFont - 0.5, tx = String(o.outer[c.id][q]), [mx, my] = place(a[0], a[1], b[0], b[1], tx.length * lf * 0.58 + 4, lf + 3, c.side === 'left' || c.side === 'right' ? [0.7, 0.78, 0.62, 0.5] : [0.5, 0.62, 0.38, 0.72, 0.28, 0.8]);
+          body += `<text class="olab" x="${mx}" y="${my + lf * 0.35}" text-anchor="middle" style="font-size:${g.labelFont - 0.5}px">${esc(o.outer[c.id][q])}</text>`;
         }
         const ev = o && o.err && o.err[c.id] && o.err[c.id][q];
         if (ev != null && ev !== '') {
@@ -260,15 +321,16 @@
       });
     });
     // inner paths
-    const label = (mx, my, txt, cls) => { const w = txt.length * g.labelFont * 0.6 + 8; return `<g class="plab${cls ? ' ' + cls : ''}"><rect x="${mx - w / 2}" y="${my - g.labelFont * 0.9}" width="${w}" height="${g.labelFont * 1.65}" rx="4"/><text x="${mx}" y="${my + g.labelFont * 0.3}" text-anchor="middle" style="font-size:${g.labelFont}px">${esc(txt)}</text></g>`; };
+    const label = (x1, y1, x2, y2, txt, cls) => { txt = String(txt); const w = txt.length * g.labelFont * 0.6 + 8, [mx, my] = place(x1, y1, x2, y2, w, g.labelFont * 1.65, [0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78]); return labelAt(mx, my, txt, cls); };
+    const labelAt = (mx, my, txt, cls) => { txt = String(txt); const w = txt.length * g.labelFont * 0.6 + 8; return `<g class="plab${cls ? ' ' + cls : ''}"><rect x="${mx - w / 2}" y="${my - g.labelFont * 0.9}" width="${w}" height="${g.labelFont * 1.65}" rx="4"/><text x="${mx}" y="${my + g.labelFont * 0.3}" text-anchor="middle" style="font-size:${g.labelFont}px">${esc(txt)}</text></g>`; };
     m.paths.forEach(p => {
       const a = this.byId(p.from), b = this.byId(p.to); if (!a || !b) return;
       const da = this.dims(a), db = this.dims(b), e = this.elStyle(p.id);
       const s1 = shapeEdge(da.shape, a.x, a.y, b.x, b.y, da.rx, da.ry), s2 = shapeEdge(db.shape, b.x, b.y, a.x, a.y, db.rx + 2, db.ry + 2);
-      const isSel = sel && sel.type === 'path' && sel.id === p.id;
+      const isSel = this.isSel({ type: 'path', id: p.id });
       const hl = this.pathLook(p.from + '>' + p.to);
       const col = isSel ? 'var(--accent)' : (e.color || g.pathColor), w = (e.width || g.pathW) * (isSel ? 1.5 : 1) * hl.k;
-      body += `<g class="path${isSel ? ' sel' : ''}${hl.ns ? ' ns' : ''}" data-pid="${p.id}"><line class="hit" x1="${s1[0]}" y1="${s1[1]}" x2="${s2[0]}" y2="${s2[1]}"/><line class="inner" x1="${s1[0]}" y1="${s1[1]}" x2="${s2[0]}" y2="${s2[1]}" marker-end="url(#${marker(col)})"${styleAttr({ stroke: col, 'stroke-width': w, 'stroke-dasharray': hl.ns ? dash('dashed', w / hl.k) : dash(e.style || g.pathStyle, w) })}/>${o && o.paths && o.paths[p.from + '>' + p.to] !== undefined ? label((s1[0] + s2[0]) / 2, (s1[1] + s2[1]) / 2, o.paths[p.from + '>' + p.to]) : ''}</g>`;
+      body += `<g class="path${isSel ? ' sel' : ''}${hl.ns ? ' ns' : ''}" data-pid="${p.id}"><line class="hit" x1="${s1[0]}" y1="${s1[1]}" x2="${s2[0]}" y2="${s2[1]}"/><line class="inner" x1="${s1[0]}" y1="${s1[1]}" x2="${s2[0]}" y2="${s2[1]}" marker-end="url(#${marker(col)})"${styleAttr({ stroke: col, 'stroke-width': w, 'stroke-dasharray': hl.ns ? dash('dashed', w / hl.k) : dash(e.style || g.pathStyle, w) })}/>${o && o.paths && o.paths[p.from + '>' + p.to] !== undefined ? label(s1[0], s1[1], s2[0], s2[1], o.paths[p.from + '>' + p.to]) : ''}</g>`;
     });
     // interactions
     m.interactions.forEach(it => {
@@ -278,20 +340,20 @@
         const da = this.dims(xa), db2 = this.dims(b), dw = this.dims(wc);
         const s1 = shapeEdge(da.shape, xa.x, xa.y, b.x, b.y, da.rx, da.ry), s2 = shapeEdge(db2.shape, b.x, b.y, xa.x, xa.y, db2.rx + 2, db2.ry + 2);
         const mx = (s1[0] + s2[0]) / 2, my = (s1[1] + s2[1]) / 2, w1 = shapeEdge(dw.shape, wc.x, wc.y, mx, my, dw.rx + 2, dw.ry + 2);
-        const isSel = sel && sel.type === 'inter' && sel.id === it.id, hl = this.pathLook(it.id + '>' + it.y), col = isSel ? 'var(--accent)' : (g.interStroke || 'var(--c3)');
+        const isSel = this.isSel({ type: 'inter', id: it.id }), hl = this.pathLook(it.id + '>' + it.y), col = isSel ? 'var(--accent)' : (g.interStroke || 'var(--c3)');
         // stop short of the path so its own label stays readable
         const L = Math.hypot(mx - w1[0], my - w1[1]) || 1, ex = mx - (mx - w1[0]) / L * 8, ey = my - (my - w1[1]) / L * 8;
-        body += `<g class="inter modl${isSel ? ' sel' : ''}${hl.ns ? ' ns' : ''}" data-iid="${it.id}"><line class="hit" x1="${w1[0]}" y1="${w1[1]}" x2="${ex}" y2="${ey}"/><line class="modline${hl.ns ? ' ns' : ''}" x1="${w1[0]}" y1="${w1[1]}" x2="${ex}" y2="${ey}" marker-end="url(#${marker(col)})"${styleAttr({ stroke: col, 'stroke-width': hl.k !== 1 ? 1.6 * hl.k : '' })}/><title>${esc(it.name)}</title>${o && o.paths && o.paths[it.id + '>' + it.y] !== undefined ? label((w1[0] + ex) / 2, (w1[1] + ey) / 2, o.paths[it.id + '>' + it.y], 'mod') : ''}</g>`;
+        body += `<g class="inter modl${isSel ? ' sel' : ''}${hl.ns ? ' ns' : ''}" data-iid="${it.id}"><line class="hit" x1="${w1[0]}" y1="${w1[1]}" x2="${ex}" y2="${ey}"/><line class="modline${hl.ns ? ' ns' : ''}" x1="${w1[0]}" y1="${w1[1]}" x2="${ex}" y2="${ey}" marker-end="url(#${marker(col)})"${styleAttr({ stroke: col, 'stroke-width': hl.k !== 1 ? 1.6 * hl.k : '' })}/><title>${esc(it.name)}</title>${o && o.paths && o.paths[it.id + '>' + it.y] !== undefined ? label(w1[0], w1[1], ex, ey, o.paths[it.id + '>' + it.y], 'mod') : ''}</g>`;
         return;
       }
       const db = this.dims(b), irx = db.rx * 0.88, iry = db.ry * 0.72;
       if (it.px === undefined) { it.px = b.x - 120; it.py = b.y - 120; }
       const e1 = ellipseEdge(it.px, it.py, b.x, b.y, irx, iry), e2 = shapeEdge(db.shape, b.x, b.y, it.px, it.py, db.rx + 2, db.ry + 2);
-      const isSel = sel && sel.type === 'inter' && sel.id === it.id;
+      const isSel = this.isSel({ type: 'inter', id: it.id });
       const ist = g.interStroke;
       const hl = this.pathLook(it.id + '>' + it.y);
       body += `<line class="modline${hl.ns ? ' ns' : ''}" x1="${e1[0]}" y1="${e1[1]}" x2="${e2[0]}" y2="${e2[1]}" marker-end="url(#${marker(ist || 'var(--c3)')})"${styleAttr({ stroke: ist, 'stroke-width': hl.k !== 1 ? 1.6 * hl.k : '' })}/>`;
-      if (o && o.paths && o.paths[it.id + '>' + it.y] !== undefined) body += label((e1[0] + e2[0]) / 2, (e1[1] + e2[1]) / 2, o.paths[it.id + '>' + it.y]);
+      if (o && o.paths && o.paths[it.id + '>' + it.y] !== undefined) body += label(e1[0], e1[1], e2[0], e2[1], o.paths[it.id + '>' + it.y]);
       body += `<g class="inter${isSel ? ' sel' : ''}" data-iid="${it.id}"><ellipse cx="${it.px}" cy="${it.py}" rx="${irx}" ry="${iry}"${styleAttr({ fill: g.interFill, stroke: isSel ? '' : ist })}/><text x="${it.px}" y="${it.py + 4}" text-anchor="middle"${styleAttr({ fill: g.lvText, 'font-size': (g.lvFont - 1) + 'px' })}>${esc(fit(it.name, 2 * irx - 8, g.lvFont - 1))}</text><title>${esc(it.name)}</title></g>`;
     });
     // error covariances: curved double-headed arrows on the outer side of the indicators
@@ -302,9 +364,9 @@
       const gap = o && o.err ? 2 * 13 + 12 : 0;
       const x1 = A.x + ux * (A.w / 2 + gap), y1 = A.y + uy * (A.h / 2 + gap), x2 = B.x + ux * (B.w / 2 + gap), y2 = B.y + uy * (B.h / 2 + gap);
       const bend = 22 + Math.hypot(x2 - x1, y2 - y1) * 0.22, cv = curve(x1, y1, x2, y2, ux * bend, uy * bend);
-      const isSel = sel && sel.type === 'ecov' && sel.id === e.id, col = isSel ? 'var(--accent)' : 'var(--c2)', mk2 = marker(col);
+      const isSel = this.isSel({ type: 'ecov', id: e.id }), col = isSel ? 'var(--accent)' : 'var(--c2)', mk2 = marker(col);
       const lab = o && o.ecov && o.ecov[e.id];
-      body += `<g class="ecov${isSel ? ' sel' : ''}" data-eid="${e.id}"><path class="hit" d="${cv.d}"/><path class="ecurve" d="${cv.d}" marker-start="url(#${mk2})" marker-end="url(#${mk2})" style="stroke:${col}"/><title>${esc(e.a)} ↔ ${esc(e.b)}</title>${lab ? label(cv.lx, cv.ly, lab) : ''}</g>`;
+      body += `<g class="ecov${isSel ? ' sel' : ''}" data-eid="${e.id}"><path class="hit" d="${cv.d}"/><path class="ecurve" d="${cv.d}" marker-start="url(#${mk2})" marker-end="url(#${mk2})" style="stroke:${col}"/><title>${esc(e.a)} ↔ ${esc(e.b)}</title>${lab ? labelAt(cv.lx, cv.ly, lab) : ''}</g>`;
     });
     // CB-SEM factor correlations (exogenous constructs)
     if (o && o.fcorr) o.fcorr.forEach(fc => {
@@ -312,7 +374,7 @@
       const da = this.dims(a), db3 = this.dims(b), dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L, bend = 40 + L * 0.18;
       const s1 = shapeEdge(da.shape, a.x, a.y, a.x + nx * bend + dx * 0.3, a.y + ny * bend + dy * 0.3, da.rx + 2, da.ry + 2), s2 = shapeEdge(db3.shape, b.x, b.y, b.x + nx * bend - dx * 0.3, b.y + ny * bend - dy * 0.3, db3.rx + 2, db3.ry + 2);
       const cv = curve(s1[0], s1[1], s2[0], s2[1], nx * bend, ny * bend), mk2 = marker('var(--c4)');
-      body += `<g class="fcorr"><path class="ecurve" d="${cv.d}" marker-start="url(#${mk2})" marker-end="url(#${mk2})" style="stroke:var(--c4)"/>${fc.txt ? label(cv.lx, cv.ly, fc.txt) : ''}</g>`;
+      body += `<g class="fcorr"><path class="ecurve" d="${cv.d}" marker-start="url(#${mk2})" marker-end="url(#${mk2})" style="stroke:var(--c4)"/>${fc.txt ? labelAt(cv.lx, cv.ly, fc.txt) : ''}</g>`;
     });
     // CB-SEM disturbances (structural error terms of endogenous constructs)
     if (o && o.dist) m.constructs.forEach(c => {
@@ -323,13 +385,13 @@
     // notes
     (m.notes || []).forEach(nt => {
       const lines = []; String(nt.text || '…').split('\n').forEach(ln => { let r = ln; while (r.length > 34) { let k = r.lastIndexOf(' ', 34); if (k < 10) k = 34; lines.push(r.slice(0, k)); r = r.slice(k).trimStart(); } lines.push(r); });
-      const w = Math.max(60, Math.min(260, Math.max(...lines.map(l => l.length)) * 6.4 + 16)), h = lines.length * 15 + 12, isSel = sel && sel.type === 'note' && sel.id === nt.id;
+      const w = Math.max(60, Math.min(260, Math.max(...lines.map(l => l.length)) * 6.4 + 16)), h = lines.length * 15 + 12, isSel = this.isSel({ type: 'note', id: nt.id });
       body += `<g class="note${isSel ? ' sel' : ''}" data-nid="${nt.id}"><rect x="${nt.x - w / 2}" y="${nt.y - h / 2}" width="${w}" height="${h}" rx="4"/>${lines.map((l, i) => `<text x="${nt.x - w / 2 + 8}" y="${nt.y - h / 2 + 18 + i * 15}">${esc(l)}</text>`).join('')}</g>`;
     });
     // constructs
     m.constructs.forEach(c => {
       const e = this.elStyle(c.id), d = this.dims(c);
-      const isSel = sel && sel.type === 'construct' && sel.id === c.id, pend = this.pending === c.id;
+      const isSel = this.isSel({ type: 'construct', id: c.id }), pend = this.pending === c.id;
       const r2 = g.showR2 && o && o.r2 && o.r2[c.id], font = e.lvFont || g.lvFont, bold = e.lvBold !== undefined ? e.lvBold : g.lvBold;
       const txt = e.lvText || g.lvText;
       body += `<g class="lv${isSel ? ' sel' : ''}${pend ? ' pend' : ''}${c.indicators.length ? '' : ' empty'}" data-id="${c.id}">` +
@@ -346,6 +408,7 @@
       if (c.mode === 'B') body += `<text class="modeb" x="${c.x + d.rx * 0.85}" y="${c.y - d.ry * 0.62}" text-anchor="middle">B</text>`;
       body += `<title>${esc(c.name)}</title></g>`;
     });
+    if (this.band) { const q = this.band; body += `<rect class="band" x="${Math.min(q.x0, q.x1)}" y="${Math.min(q.y0, q.y1)}" width="${Math.abs(q.x1 - q.x0)}" height="${Math.abs(q.y1 - q.y0)}"/>`; }
     if (this.ghost) { const q = this.ghost; body += `<line class="ghost${q.mod ? ' mod' : ''}" x1="${q.x1}" y1="${q.y1}" x2="${q.x2}" y2="${q.y2}" marker-end="url(#${marker(q.mod ? 'var(--c3)' : 'var(--accent)')})"/>`; }
     let defs = '<defs>';
     Object.entries(markers).forEach(([col, id]) => { defs += `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" style="fill:${esc(col)}"/></marker>`; });
@@ -383,7 +446,11 @@
   // --------------------------------------------------------------- events
   P._bind = function () {
     const svg = this.svg; let drag = null;
+    // pan: middle button, Space + drag, or touch; the left button on empty canvas draws a selection rectangle
+    window.addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '') && this.svg.offsetParent) { this.space = true; svg.classList.add('panning'); if (e.target === document.body) e.preventDefault(); } });
+    window.addEventListener('keyup', e => { if (e.code === 'Space') { this.space = false; svg.classList.remove('panning'); } });
     svg.addEventListener('pointerdown', ev => {
+      if (ev.button === 1 || (ev.button === 0 && this.space)) { ev.preventDefault(); drag = { kind: 'pan', sx: ev.clientX, sy: ev.clientY, vx: this.view.x, vy: this.view.y }; svg.setPointerCapture(ev.pointerId); return; }
       if (ev.button !== 0) return;
       const pt = this.toModel(ev), g = ev.target.closest('g.lv, g.path, g.inter, g.ind, g.ecov, g.note');
       const lv = g && g.classList.contains('lv') ? g.dataset.id : null;
@@ -400,13 +467,15 @@
         this.pending = lv; drag = { kind: 'link', from: lv, sx: ev.clientX, sy: ev.clientY, moved: false };
         svg.setPointerCapture(ev.pointerId); this.render(); return;
       }
-      if (lv) { this.select({ type: 'construct', id: lv }); const c = this.byId(lv); drag = { kind: 'node', c, dx: pt.x - c.x, dy: pt.y - c.y, moved: false }; }
-      else if (iid) { this.select({ type: 'inter', id: iid }); const it = this.byId(iid); if (!g.classList.contains('modl')) drag = { kind: 'inter', it, dx: pt.x - it.px, dy: pt.y - it.py, moved: false }; }
-      else if (pid) this.select({ type: 'path', id: pid });
-      else if (eid) this.select({ type: 'ecov', id: eid });
-      else if (nid) { this.select({ type: 'note', id: nid }); const n = this.model.notes.find(x => x.id === nid); drag = { kind: 'note', n, dx: pt.x - n.x, dy: pt.y - n.y, moved: false }; }
-      else if (ind) this.select({ type: 'indicator', cid: ind.dataset.cid, name: ind.dataset.name });
-      else { this.select(null); drag = { kind: 'pan', sx: ev.clientX, sy: ev.clientY, vx: this.view.x, vy: this.view.y }; }
+      const item = lv ? { type: 'construct', id: lv } : iid ? { type: 'inter', id: iid } : pid ? { type: 'path', id: pid } : eid ? { type: 'ecov', id: eid } : nid ? { type: 'note', id: nid } : ind ? { type: 'indicator', cid: ind.dataset.cid, name: ind.dataset.name } : null;
+      const add = ev.shiftKey || ev.ctrlKey || ev.metaKey;
+      if (item) {
+        // Shift/Ctrl+click toggles an item in the selection; pressing on an item that is already selected keeps the group
+        if (add) this.select(item, true); else if (!this.isSel(item)) this.select(item); else { this.sel = item; if (this.hooks.select) this.hooks.select(item); }
+        const movable = it2 => it2.type === 'construct' || it2.type === 'note' || it2.type === 'indicator' || (it2.type === 'inter' && !(g && g.classList.contains('modl')));
+        if (this.isSel(item) && movable(item)) drag = { kind: 'group', last: pt, moved: false };
+      } else if (ev.pointerType === 'touch') { this.select(null); drag = { kind: 'pan', sx: ev.clientX, sy: ev.clientY, vx: this.view.x, vy: this.view.y }; }
+      else { drag = { kind: 'band', x0: pt.x, y0: pt.y, add, base: add ? this.selected().slice() : [], sx: ev.clientX, sy: ev.clientY }; if (!add) this.select(null); }
       if (drag) svg.setPointerCapture(ev.pointerId);
     });
     svg.addEventListener('pointermove', ev => {
@@ -420,10 +489,10 @@
       }
       if (drag.kind === 'pan') { this.view.x = drag.vx + ev.clientX - drag.sx; this.view.y = drag.vy + ev.clientY - drag.sy; this.render(); return; }
       const pt = this.toModel(ev);
+      if (drag.kind === 'band') { this.band = { x0: drag.x0, y0: drag.y0, x1: pt.x, y1: pt.y }; this.render(); return; }
+      const dx = Math.round(pt.x - drag.last.x), dy = Math.round(pt.y - drag.last.y); if (!dx && !dy) return;
       if (!drag.moved) { this.snapshot(); drag.moved = true; }
-      if (drag.kind === 'node') { drag.c.x = Math.round(pt.x - drag.dx); drag.c.y = Math.round(pt.y - drag.dy); }
-      else if (drag.kind === 'note') { drag.n.x = Math.round(pt.x - drag.dx); drag.n.y = Math.round(pt.y - drag.dy); }
-      else { drag.it.px = Math.round(pt.x - drag.dx); drag.it.py = Math.round(pt.y - drag.dy); }
+      this.moveSelected(dx, dy); drag.last = { x: drag.last.x + dx, y: drag.last.y + dy };
       this.render();
     });
     const end = ev => {
@@ -434,6 +503,20 @@
         if (d.fromInd) { const ti = over && svg.contains(over) && over.closest('g.ind'); this.pendingInd = null; if (ti && ti.dataset.name !== d.fromInd) { if (!this.addEcov(d.fromInd, ti.dataset.name) && this.hooks.warn) this.hooks.warn('ecov_exists'); } else this.render(); return; }
         const tg = over && svg.contains(over) && over.closest('g.lv, g.path');
         if (tg) this.link(d.from, tg); else { this.pending = null; this.render(); }
+        return;
+      }
+      if (drag && drag.kind === 'band') {
+        const b = this.band, d = drag; drag = null; this.band = null;
+        if (!b || Math.hypot(ev.clientX - d.sx, ev.clientY - d.sy) < 4) { this.render(); return; }
+        const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1), inside = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+        const m = this.model, got = [];
+        m.constructs.forEach(c => {
+          if (inside(c.x, c.y)) got.push({ type: 'construct', id: c.id });
+          else if (!c.hideInd) this.indPos(c).forEach(q => { if (inside(q.x, q.y)) got.push({ type: 'indicator', cid: c.id, name: q.name }); });
+        });
+        (m.notes || []).forEach(n => { if (inside(n.x, n.y)) got.push({ type: 'note', id: n.id }); });
+        m.interactions.forEach(it => { if (this.interNode(it) && it.px !== undefined && inside(it.px, it.py)) got.push({ type: 'inter', id: it.id }); });
+        const keys = new Set(d.base.map(selKey)); this.setSelection(d.base.concat(got.filter(o => !keys.has(selKey(o)))));
         return;
       }
       if (drag && drag.moved && this.hooks.change) this.hooks.change(true); drag = null;
@@ -449,7 +532,7 @@
       else if (g && g.classList.contains('ind')) s = { type: 'indicator', cid: g.dataset.cid, name: g.dataset.name };
       else if (g && g.classList.contains('ecov')) s = { type: 'ecov', id: g.dataset.eid };
       else if (g && g.classList.contains('note')) s = { type: 'note', id: g.dataset.nid };
-      this.pending = null; this.pendingInd = null; this.select(s);
+      this.pending = null; this.pendingInd = null; if (!s || !this.isSel(s)) this.select(s); else { this.sel = s; if (this.hooks.select) this.hooks.select(s); }
       if (this.hooks.context) this.hooks.context(s, ev.clientX, ev.clientY, pt);
     });
     svg.addEventListener('dblclick', ev => {
@@ -457,7 +540,8 @@
       const gn = ev.target.closest('g.note'); if (gn && this.hooks.editNote) this.hooks.editNote(gn.dataset.nid);
     });
     svg.addEventListener('wheel', ev => {
-      if (!ev.ctrlKey && !ev.metaKey) return; ev.preventDefault();
+      ev.preventDefault();
+      if (!ev.ctrlKey && !ev.metaKey) { this.view.x -= ev.shiftKey ? ev.deltaY : ev.deltaX; this.view.y -= ev.shiftKey ? 0 : ev.deltaY; this.render(); return; } // plain wheel / touchpad scrolls the canvas
       this.zoom(ev.deltaY < 0 ? 1.1 : 1 / 1.1);
     }, { passive: false });
     svg.addEventListener('dragover', ev => { ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; });

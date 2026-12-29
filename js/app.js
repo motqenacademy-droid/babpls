@@ -338,6 +338,11 @@
   function renderProps() {
     const el = $('#props'), s = editor.sel, m = editor.model;
     editor._elSnap = false;
+    if (editor.multi.length > 1) {
+      const cnt = {}; editor.multi.forEach(o => { cnt[o.type] = (cnt[o.type] || 0) + 1; });
+      el.innerHTML = `<h3>${t('multi_sel', { n: editor.multi.length })}</h3><p class="note">${Object.entries(cnt).map(([k, v]) => t('multi_' + k, { n: v })).join(' · ')}</p><p class="note">${t('multi_hint')}</p><button data-act="delete" class="danger">${t('delete')}</button>`;
+      return;
+    }
     if (!s) {
       const errs = S.ds ? E.validate(m, S.ds) : [];
       el.innerHTML = workflowHTML(errs) + `<h3>${t('model')}</h3><p class="note">${t('model_summary', { c: m.constructs.length, p: m.paths.length, i: m.interactions.length })}</p>
@@ -358,7 +363,7 @@
         <button class="danger" data-act="delete">${t('delete')}</button>`;
       $('#p_name').addEventListener('change', e => { const v = e.target.value.trim(); if (!v) return; if (m.constructs.some(o => o !== c && o.name === v)) { toast(t('name_taken'), 'bad'); e.target.value = c.name; return; } editor.snapshot(); c.name = v; editor.changed(); });
       $('#p_mode').addEventListener('change', e => { editor.snapshot(); c.mode = e.target.value; editor.changed(); });
-      $('#p_side').addEventListener('change', e => { editor.snapshot(); c.side = e.target.value; editor.changed(); });
+      $('#p_side').addEventListener('change', e => { editor.snapshot(); c.side = e.target.value; delete c.ipos; editor.changed(); });
     } else if (s.type === 'path') {
       const p = m.paths.find(x => x.id === s.id); if (!p) return;
       const a = editor.byId(p.from), b = editor.byId(p.to);
@@ -742,7 +747,8 @@
       items.push(`<div class="ctxhead">${esc(c.name)}</div>`);
       it('rename', t('ctx_rename'));
       it('mode', c.mode === 'B' ? t('ctx_to_a') : t('ctx_to_b'));
-      ['left', 'right', 'top', 'bottom'].forEach(side => { if (c.side !== side) it('side:' + side, t('ctx_side', { s: t('side_' + side) })); });
+      ['left', 'right', 'top', 'bottom'].forEach(side => { if (c.side !== side || c.ipos) it('side:' + side, t('ctx_side', { s: t('side_' + side) })); });
+      if (c.ipos && Object.keys(c.ipos).length) it('resetind', t('ctx_resetind'));
       if (S.selCols.length) it('assign', t('assign_selected', { n: S.selCols.length }));
       if (c.indicators.length) it('hideind', c.hideInd ? t('ctx_showind') : t('ctx_hideind'));
       hr(); it('addmodto', t('add_moderator') + '…'); it('hoc', t('hoc_title') + '…');
@@ -786,7 +792,8 @@
     if (act === 'rename') { setTimeout(() => { const i = $('#p_name'); if (i) { i.focus(); i.select(); } }, 30); return; }
     if (act === 'assign') { editor.assign(s.id, S.selCols); S.selCols = []; renderIndicators(); renderProps(); return; }
     if (act === 'mode') { const c = editor.byId(s.id); editor.snapshot(); c.mode = c.mode === 'B' ? 'A' : 'B'; editor.changed(); return; }
-    if (act.startsWith('side:')) { const c = editor.byId(s.id); editor.snapshot(); c.side = act.slice(5); editor.changed(); return; }
+    if (act.startsWith('side:')) { const c = editor.byId(s.id); editor.snapshot(); c.side = act.slice(5); delete c.ipos; editor.changed(); return; }
+    if (act === 'resetind') { const c = editor.byId(s.id); editor.snapshot(); delete c.ipos; editor.changed(); return; }
     if (act === 'addmodto') return openModDialog({ y: s.id });
     if (act === 'addmodpath') { const p = M.paths.find(q => q.id === s.id); return openModDialog({ x: p.from, y: p.to }); }
     if (act === 'addquad' || act === 'addquadto') {
@@ -849,7 +856,7 @@
       sec('kb_general', [['Ctrl+Z', 'kb_undo'], ['Ctrl+Y / Ctrl+Shift+Z', 'kb_redo'], ['Ctrl+S', 'kb_save'], ['Ctrl+O', 'kb_open'], ['Ctrl+I', 'kb_import'], ['Alt+N', 'kb_new'],
         ['Alt+1…4', 'kb_views'], ['Ctrl+K', 'kb_calc'], ['Ctrl+Enter', 'kb_run'], ['Ctrl+Shift+Enter', 'kb_boot'], ['F1 / ?', 'kb_help']]) +
       sec('kb_model_sec', [['V', 'kb_select'], ['C', 'kb_construct'], ['P', 'kb_path'], ['M', 'kb_mod'], ['N', 'kb_note'], ['L', 'kb_layout'], ['+ / -', 'kb_zoom'], ['0', 'kb_fit'],
-        ['R', 'kb_overlay'], ['←↑→↓', 'kb_nudge'], ['Tab / Shift+Tab', 'kb_cycle'], ['Delete', 'kb_delete'], ['Esc', 'kb_esc']]) +
+        ['R', 'kb_overlay'], ['←↑→↓', 'kb_nudge'], ['Shift+Click / Ctrl+Click', 'kb_addsel'], ['Ctrl+A', 'kb_selall'], ['Space+Drag', 'kb_pan'], ['Tab / Shift+Tab', 'kb_cycle'], ['Delete', 'kb_delete'], ['Esc', 'kb_esc']]) +
       sec('kb_data_sec', [['Ctrl+Z', 'dv_a_undo'], ['Ctrl+Y', 'dv_a_redo'], ['Ctrl+X', 'dv_a_cut'], ['Ctrl+C', 'dv_a_copy'], ['Ctrl+V', 'dv_a_paste'], ['Ctrl+D', 'dv_a_filldown'],
         ['Delete', 'dv_a_clear'], ['Ctrl+F', 'dv_a_find'], ['Ctrl+G', 'dv_a_goto']]);
     $('#kbdlg').showModal();
@@ -2231,17 +2238,17 @@
         if (S.view === 'data') return;
         e.preventDefault(); doUndo(k === 'y' || e.shiftKey); return;
       }
+      if (S.view === 'model' && ctrl && !e.altKey && k === 'a') { e.preventDefault(); editor.selectAll(); return; }
       if (S.view !== 'model' || ctrl || e.altKey) return;
       const sel = editor.sel, M = editor.model;
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); editor.removeSelected(); return; }
       if (e.key === 'Escape') { editor.setTool('select'); if (sel) editor.select(null); return; }
-      if (e.key.startsWith('Arrow') && sel && ['construct', 'inter', 'note'].includes(sel.type)) {
+      if (e.key.startsWith('Arrow') && editor.selected().some(o => ['construct', 'inter', 'note', 'indicator'].includes(o.type))) {
         e.preventDefault();
         const step = e.shiftKey ? 50 : 10, dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
-        const o = sel.type === 'note' ? (M.notes || []).find(n => n.id === sel.id) : editor.byId(sel.id); if (!o) return;
         if (Date.now() - lastNudge > 800) editor.snapshot(); // one undo step for a burst of nudges
         lastNudge = Date.now();
-        if (sel.type === 'inter') { o.px += dx; o.py += dy; } else { o.x += dx; o.y += dy; }
+        editor.moveSelected(dx, dy);
         editor.render(); if (editor.hooks.change) editor.hooks.change(true); return;
       }
       if (e.key === 'Tab' && M.constructs.length && (tg === document.body || (tg.closest && tg.closest('#canvas')))) {

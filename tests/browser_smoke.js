@@ -130,6 +130,28 @@ const URL = process.env.BABPLS_URL || 'http://127.0.0.1:8765/index.html';
   await p.click('[data-sec=fit]'); if (!(await p.$eval('#secout', e => /RMS_theta\s*\.\d/.test(e.textContent)))) throw new Error('RMS_theta missing');
   await p.click('[data-sec=desc]'); if (await p.locator('#secout tbody tr').count() < 10) throw new Error('indicator descriptives missing');
   console.log('ok HTMT2, RMS_theta and indicator descriptives');
+  // multi-selection: rubber band, group drag, single indicator drag, Ctrl+A; value labels on the diagram do not overlap
+  await p.click('[data-view=model]'); await p.keyboard.press('Escape');
+  const cvr = await p.$eval('#canvas', e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+  await p.mouse.move(cvr.x + 4, cvr.y + 4); await p.mouse.down(); await p.mouse.move(cvr.x + cvr.w * 0.5, cvr.y + cvr.h - 4, { steps: 6 }); await p.mouse.up();
+  const picked = await p.evaluate(() => window.BabPls.editor.selected().filter(o => o.type === 'construct').map(o => o.id));
+  if (picked.length < 2) throw new Error('rubber band selected ' + picked.length + ' constructs');
+  const pos0 = await p.evaluate(() => window.BabPls.editor.model.constructs.map(c => c.x));
+  const hb = await p.$eval(`#canvas g.lv[data-id="${picked[0]}"]`, g => { const r = g.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  await p.mouse.move(hb.x, hb.y); await p.mouse.down(); await p.mouse.move(hb.x + 40, hb.y, { steps: 4 }); await p.mouse.up();
+  const pos1 = await p.evaluate(() => window.BabPls.editor.model.constructs.map(c => c.x));
+  const ids = await p.evaluate(() => window.BabPls.editor.model.constructs.map(c => c.id));
+  if (!ids.every((id, i) => picked.includes(id) ? pos1[i] > pos0[i] : pos1[i] === pos0[i])) throw new Error('group drag did not move exactly the selected constructs');
+  await p.keyboard.press('Control+z'); await p.keyboard.press('Escape');
+  const ibx = await p.$eval('#canvas g.ind', g => { const r = g.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, n: g.dataset.name }; });
+  await p.mouse.move(ibx.x, ibx.y); await p.mouse.down(); await p.mouse.move(ibx.x - 30, ibx.y - 30, { steps: 4 }); await p.mouse.up();
+  if (!(await p.evaluate(n => { const c = window.BabPls.editor.model.constructs.find(k => k.indicators.includes(n)); return c.ipos && c.ipos[n]; }, ibx.n))) throw new Error('indicator could not be dragged on its own');
+  await p.keyboard.press('Control+z');
+  await p.keyboard.press('Control+a'); if (await p.evaluate(() => window.BabPls.editor.selected().length) < 6) throw new Error('Ctrl+A did not select the model');
+  await p.keyboard.press('Escape');
+  const overl = await p.evaluate(() => { const bs = [...document.querySelectorAll('#canvas .plab, #canvas .olab')].map(e => e.getBoundingClientRect()); let n = 0; for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) { const a = bs[i], c = bs[j]; if (Math.min(a.right, c.right) - Math.max(a.left, c.left) > 1 && Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top) > 1) n++; } return [n, bs.length]; });
+  if (!overl[1] || overl[0]) throw new Error('diagram value labels overlap: ' + overl.join('/'));
+  console.log('ok multi-selection, indicator dragging and non-overlapping labels');
   // example gallery: every guide's "Run this analysis" button opens the dialog with the described settings
   const small = { samples: '100', permutations: '50', bootSamples: '50', reps: '2', starts: '3', cbBoot: '0' };
   const guides = await p.evaluate(() => window.YP_EXAMPLES.map(e => [e.id, e.analyses.length]));
